@@ -1,85 +1,96 @@
-subroutine new_raph(gel, rho, ye, rmu_p_lg, rmu_n_lg, x, n_conv)
-  !------------------------------------------------------------------- !
-  !                                                                    !
-  !    Newton-Raphson Method (2D)                                      !
-  !                                                                    !
-  !------------------------------------------------------------------- !
-
-  use mod_const, only: nel, pi, x_min
-  use mod_set  , only: rn, rz, ra
-
+subroutine new_raph(gel, rho, ye, x, converged)
+  use, intrinsic :: ieee_arithmetic, only: ieee_is_finite
+  use mod_const, only: nel
+  use mod_set, only: ra, rz
   implicit none
 
-  !..param
-  integer, parameter:: item = 400
-  !real*8 , parameter:: eps  = 2.d-14
-  !real*8 , parameter:: eps  = 5.d-14
-  real*8 , parameter:: eps  = 1.d-13
-  !real*8 , parameter:: eps  = 1.d-10
+  real(8), intent(in) :: gel(nel), rho, ye
+  real(8), intent(out) :: x(nel)
+  logical, intent(out) :: converged
+  real(8), parameter :: tolerance = 1.d-11, ln10 = log(10.d0)
+  real(8) :: background(nel), za(nel), lo, hi, v, charge, slope, mass_error, trial
+  integer :: i
 
-  real*8, external:: coul_mu
+  converged = .false.
+  if (.not. all(ieee_is_finite(gel))) return
+  background = gel - log10(rho)
+  za = rz / ra
 
-  !..io
-  real*8 , intent(in)   :: gel(nel)
-  real*8 , intent(inout):: rmu_p_lg, rmu_n_lg, rho, ye
-  integer, intent(out)  :: n_conv
-  real*8 , intent(out)  :: x(nel)
+  ! At fixed v = log activity(p) - log activity(n), solve for baryon density.
+  ! The resulting charge fraction increases monotonically with v.
+  lo = -1.d0
+  hi = 1.d0
+  do i = 1, 32
+     call composition(lo, charge, slope, mass_error)
+     if (charge <= ye) exit
+     lo = 2.d0 * lo
+  end do
+  if (i > 32) return
+  do i = 1, 32
+     call composition(hi, charge, slope, mass_error)
+     if (charge >= ye) exit
+     hi = 2.d0 * hi
+  end do
+  if (i > 32) return
 
-  !..local
-  real*8 :: xr(nel), rho_lg_in, ye_in, delta, total
-  integer:: iter
-
-
-  rho_lg_in = log10(rho)
-  ye_in     = ye
-
-  loop_out: do iter = 0, item
-
-     !..nse abundance
-     xr(1:nel) = &
-          & 10.d0**( gel(1:nel) + rz(1:nel) *rmu_p_lg + rn(1:nel) *rmu_n_lg )
-
-     !..rho & Ye
-     rho = sum( xr(1:nel) )
-     ye  = sum( rz(1:nel) /ra(1:nel) *xr(1:nel) ) /rho
-
-     delta = sqrt( (log10(rho) - rho_lg_in)**2 + ((ye - ye_in) /0.05d0)**2 )
-
-     if(delta <= eps) exit loop_out
-
-     call nr_retry(xr(:), rho, rho_lg_in, ye, ye_in, rmu_p_lg, rmu_n_lg)
-     !  in: xr(nel), rho, rho_lg_in, ye, ye_in
-     ! out: rmu_p_lg, rmu_n_lg
-
-  end do loop_out
-
-
-  x(1:nel) = max( xr(1:nel) /rho, x_min )
-
-  total = sum(x(1:nel))
-  x(1:nel) = x(1:nel) /total
-
-  if( iter >= item ) then
-     if( delta <= 1.d-10 ) then
-        n_conv = 1
-     else if( delta <= 1.d-6 ) then
-        n_conv = 2
-     else
-        n_conv = -1
+  v = 0.d0
+  do i = 1, 90
+     call composition(v, charge, slope, mass_error)
+     if (abs(charge - ye) <= tolerance .and. abs(mass_error) <= tolerance) then
+        converged = .true.
+        return
      end if
-  else
-     n_conv = 0
-  end if
+     if (charge < ye) then
+        lo = v
+     else
+        hi = v
+     end if
+     trial = (lo + hi) * 0.5d0
+     if (slope > tiny(slope)) then
+        ! Test the Newton step without allowing a nearly singular slope to overflow.
+        if (abs(ye-charge) < slope * (hi-lo)) then
+           v = v + (ye-charge)/slope
+           if (v > lo .and. v < hi) cycle
+        end if
+     end if
+     v = trial
+  end do
 
+contains
 
-  if (n_conv == 0) then
-     write(60,'(x,a23,i5,a7,1pe20.10)') &
-          & 'info. of shusoku: iter=', iter, ' delta=', delta
-     write(60,'(2(3x,a4,f10.5),3x,a6,f10.5)') &
-          & 'zlp=', rmu_p_lg, 'zln=', rmu_n_lg, 'rhol =', log10(rho)
-  end if
+  subroutine composition(v, charge, slope, mass_error)
+    real(8), intent(in) :: v
+    real(8), intent(out) :: charge, slope, mass_error
+    real(8) :: base(nel), lower, upper, u, du, trial, mass_derivative, weighted_za
+    integer :: iter
 
+    base = background + rz * v
+    ! At the upper bound the largest term is one. At the lower bound
+    ! every term is at most 1/nel. No exponential can overflow in the bracket.
+    upper = minval(-base / ra)
+    lower = minval((-log10(real(nel,8)) - base) / ra)
+    u = upper
+    do iter = 1, 72
+       x = exp(ln10 * (base + ra*u))
+       mass_error = sum(x) - 1.d0
+       if (abs(mass_error) <= 0.1d0*tolerance) exit
+       if (mass_error > 0.d0) then
+          upper = u
+       else
+          lower = u
+       end if
+       mass_derivative = ln10 * sum(ra*x)
+       trial = (lower+upper) * 0.5d0
+       if (mass_derivative > tiny(mass_derivative)) then
+          du = mass_error/mass_derivative
+          if (u-du > lower .and. u-du < upper) trial = u-du
+       end if
+       if (trial == u) exit
+       u = trial
+    end do
+    charge = sum(za*x)
+    weighted_za = sum(rz*x) / sum(ra*x)
+    slope = ln10 * sum(ra*x*(za-weighted_za)**2)
+  end subroutine composition
 
-  return
-  
 end subroutine new_raph

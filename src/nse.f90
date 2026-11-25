@@ -1,182 +1,141 @@
 program nse
-
+  use, intrinsic :: ieee_arithmetic, only: ieee_is_finite, ieee_value, ieee_quiet_nan
   use mod_const, only: nel
-  use mod_set  , only: ndt, neu, n_in, &
-       & temp_lim, t_min, ti_init, dt_init, ye_init, set_nuclei, set_rhot
-  use mod_out  , only: out_main, out_table
-  use mod_ffn  , only: ffn_set, ffn_init
-
+  use mod_set, only: ndt, neu, n_in, temp_lim, t_min, ti_init, dt_init, dt_max, ye_init, &
+       rti, t_neu, set_nuclei, set_rhot, set_neutrino
+  use mod_out, only: out_headers, out_sample, out_final
+  use mod_ffn, only: ffn_init, weak_coordinates, weak_not_evaluated
   implicit none
 
-  !..main
-  integer:: istp = 0
-  real*8 :: ti, ye, de, t9, rad, de_lg
-  real*8 :: dti   = 0.d0
-  real*8 :: dye = 0.d0
-  real*8 :: dye_neu, dye_pn, dye_np
-  real*8 :: dye_ec, dye_pc, qv_ave
-  real*8 :: rmu_p_lg, rmu_n_lg
-  real*8 :: ye_out_bak
+  integer, parameter :: max_steps = 10000000
+  integer :: step, nse_status, weak_status, last_step, last_status, nse_flagged, weak_outside
+  integer :: nse_flagged_here, weak_outside_here
+  real(8) :: time, ye, rho, t9, radius, end_time, next_time, next_neu, target_time
+  real(8) :: next_temp, freeze_time, temp, rho_nse, t9_nse, log_t9_weak, log_rhoye_weak
+  real(8) :: dtime, dyedt, dye_neu, dye_ec, dye_pc, enu_ec, enu_pc, qv_ave
+  real(8) :: x(nel), last_x(nel), last_time, last_rho, last_t9, last_ye, missing
+  logical :: final, trajectory_failed, frozen, neutrino_gap, complete_table
+  character(len=7) :: output_dir
 
-  real*8 :: enu, enu_ec, enu_pc, recy(1:nel), rpcy(1:nel)
-  real*8 :: x(1:nel)
-
-
-
-  ! ================================================================== !
-  !                                                                    !
-  !    read                                                            !
-  !                                                                    !
-  ! ================================================================== !
-
-  !..open files
-  call ofile
-
-  !..set nuclei
-  call set_nuclei
-
-  !..set rhot
+  call ofile(output_dir)
   call set_rhot(51)
-
-  !    read                                                            !
-  ! ================================================================== !
-
-
-  !..ffn rate set
-  call ffn_init(42, 43)
-  call ffn_set
-
+  if (neu == 1) call set_neutrino(52)
+  call set_nuclei
+  call ffn_init(42,43)
+  call open_outputs(output_dir)
   call logo
+  call out_headers()
+  complete_table = n_in == 1
 
-
-  ! ================================================================== !
-  !                                                                    !
-  !    main loop                                                       !
-  !                                                                    !
-  ! ================================================================== !
-
-  if( n_in == 0 ) then
-     ti = ti_init
-  else
-     ti = 0.d0
+  missing = ieee_value(0.d0, ieee_quiet_nan)
+  time = 0.d0
+  ye = ye_init
+  end_time = 0.d0
+  if (n_in == 0) then
+     time = ti_init
+     end_time = rti(ndt)
+     if (neu == 1) end_time = min(end_time, t_neu(size(t_neu)))
   end if
 
-  dti = dt_init
-  ye  = ye_init
+  step = 0
+  last_step = 0
+  nse_flagged = 0
+  weak_outside = 0
+  trajectory_failed = .false.
+  neutrino_gap = .false.
+  do
+     step = step+1
+     call therm(step, time, rho, t9, ye, radius, next_time, next_temp)
+     call eq_nse(t9, ye, rho, complete_table, x, nse_status, t9_nse, rho_nse)
+     nse_flagged_here = merge(1,0,nse_status /= 0)
+     nse_flagged = nse_flagged+nse_flagged_here
 
+     weak_status = weak_not_evaluated
+     weak_outside_here = 0
+     log_t9_weak = missing
+     log_rhoye_weak = missing
+     enu_ec = missing
+     enu_pc = missing
+     dye_ec = missing
+     dye_pc = missing
+     qv_ave = missing
+     dye_neu = 0.d0
+     dyedt = missing
+     next_neu = end_time
 
-  write(*,*)
+     if (nse_status == 0 .or. complete_table) then
+        last_step = step
+        last_status = nse_status
+        last_time = time
+        last_rho = rho_nse
+        last_t9 = t9_nse
+        last_ye = ye
+        last_x = x
 
-  ye_out_bak = 0.0
-
-  main_loop: do
-
-     !..parameter
-     istp = istp + 1
-
-     ! --------------------------------------------------------------- !
-     !    NSE Abundances                                               !
-     ! --------------------------------------------------------------- !
-
-     call therm( istp, ti, de, t9, ye, rad, de_lg )
-
-     call eq_nse( istp, t9, ye, de, rmu_p_lg, rmu_n_lg, x(1:nel) )
-     !  in: istp, t9, ye, de
-     ! i&o: rmu_p_lg, rmu_n_lg
-     ! out: x(:)
-
-     !    NSE Abundances                                               !
-     ! --------------------------------------------------------------- !
-
-
-
-     ! --------------------------------------------------------------- !
-     !    Weak Interaction                                             !
-     ! --------------------------------------------------------------- !
-
-     call sstate( min(de,1.d13), t9, ye, x(:), &
-          & enu_ec, enu_pc, dye_ec, dye_pc, qv_ave, recy(:), rpcy(:))
-     !  in : de, t9, ye, x(nel)
-     !  out: enu_ec, enu_pc, dye_ec, dye_pc, qv_ave, recy(nel), rpcy(nel)
-
-
-     if( neu == 1 ) then
-        call neutrino( ti, ye, rad, dye_np, dye_pn, istp )
-        dye_neu = dye_np - dye_pn
+        call weak_coordinates(t9, rho, ye, log_t9_weak, log_rhoye_weak, weak_status)
+        weak_outside_here = merge(1,0,weak_status /= 0)
+        weak_outside = weak_outside+weak_outside_here
+        if (weak_status == 0 .or. complete_table) then
+           call sstate(log_t9_weak, log_rhoye_weak, x, enu_ec, enu_pc, dye_ec, dye_pc, qv_ave)
+           if (neu == 1) call neutrino(time, radius, x, dye_neu, next_neu)
+           dyedt = dye_ec + dye_pc + dye_neu
+        end if
      else
-        dye_neu = 0.d0
+        x = missing
      end if
 
-     enu = enu_ec + enu_pc
-     dye = ( dye_ec + dye_pc ) + dye_neu
-
-     !    Weak Interaction                                             !
-     ! --------------------------------------------------------------- !
-
-
- 
-     !..output
-     call out_main(istp, ti, ye, de, t9, x(:), &
-          & recy(:), rpcy(:), dye, dti, enu)
-     !  in: all
-
-
-     !..table
-     if( n_in == 0 .and. istp == 1 ) then
-        write(65,*) 'no table output'
-     else if( n_in == 1 ) then
-        call out_table( istp, de_lg, t9, ye, x(:), &
-             & enu_ec, enu_pc, dye_ec, dye_pc, qv_ave )
-     end if
-     ! in: all
-
-     !..output & stop
-     if( ( ti >= t_min .and. t9*1.d9 <= temp_lim ) &
-          & .or. istp >= 10000000 &
-          & .or. ( n_in == 1 .and. istp == ndt) ) then
-        exit main_loop
-     end if
-
-
-     ! --------------------------------------------------------------- !
-     !    update                                                       !
-     ! --------------------------------------------------------------- !
-
-     if( n_in == 0 ) then
-
-        dti = min( 0.005d0 * abs( ye /dye ), 0.001d0 )
-
-        ti  = ti + dti
-        ye  = ye + dye *dti
+     dtime = 0.d0
+     if (n_in == 1) then
+        final = step == ndt
      else
-        dti = 0.d0
+        trajectory_failed = nse_status /= 0 .or. weak_status /= 0 .or. .not. ieee_is_finite(dyedt)
+        temp = t9*1.d9
+        frozen = time >= t_min .and. temp <= temp_lim*(1.d0+8.d0*epsilon(temp))
+        neutrino_gap = neu == 1 .and. time >= end_time .and. end_time < rti(ndt) .and. .not. frozen
+        trajectory_failed = trajectory_failed .or. neutrino_gap
+        final = trajectory_failed .or. time >= end_time .or. frozen
+        if (.not. final) then
+           trajectory_failed = step >= max_steps
+           if (.not. trajectory_failed) then
+              dtime = dt_max
+              if (step == 1) dtime = min(dtime,dt_init)
+              ! Bound changes relative to the remaining distance from Ye=0 or Ye=1.
+              if (dyedt < -0.005d0*ye/dtime) dtime = 0.005d0*ye/(-dyedt)
+              if (dyedt > 0.005d0*(1.d0-ye)/dtime) dtime = 0.005d0*(1.d0-ye)/dyedt
+              target_time = min(time+dtime,next_time,next_neu,end_time)
+              if (time < t_min) then
+                 target_time = min(target_time,t_min)
+              else if (temp > temp_lim .and. next_temp < temp_lim) then
+                 freeze_time = time + (next_time-time)*((temp-temp_lim)/(temp-next_temp))
+                 target_time = min(target_time,freeze_time)
+              end if
+              dtime = target_time-time
+              trajectory_failed = dtime <= 0.d0
+           end if
+           final = trajectory_failed
+        end if
      end if
 
-     if (ye /= ye_out_bak) write(*,'(5x, "Ye =", f10.5)') ye
-     ye_out_bak = ye
+     call out_sample(step, time, rho, t9, ye, x, nse_status, weak_status, final, dtime, &
+          dyedt, dye_neu, enu_ec, enu_pc, dye_ec, dye_pc, qv_ave, rho_nse, t9_nse, log_t9_weak, log_rhoye_weak, &
+          nse_flagged_here, weak_outside_here)
+     if (final) exit
+     if (n_in == 0) then
+        time = target_time
+        ye = ye + dyedt*dtime
+     end if
+  end do
 
-
-     !    update                                                       !
-     ! --------------------------------------------------------------- !
-
-
-  end do main_loop
-
-  !    main loop                                                       !
-  ! ================================================================== !
-
-
-  call out_main( 0, ti, ye, de, t9, x(:), recy(:), rpcy(:), dye, dti, enu )
-  !  in: all
-
-
+  if (last_step /= 0) call out_final(last_step, last_status, last_time, last_rho, last_t9, last_ye, last_x)
   close(60)
   close(61)
-  close(62)
-  close(63)
   close(64)
+  close(65)
+  close(66)
+  close(70)
+  close(71)
 
-
-  stop 'normal temination'
-
+  write(*,'(a,i0,a,i0,a,i0)') 'Points: ', step, ', NSE flagged: ', nse_flagged, ', weak outside grid: ', weak_outside
+  if (neutrino_gap) error stop 'Neutrino data ended before the trajectory or temperature cutoff'
+  if (trajectory_failed) error stop 'Trajectory stopped before completion. See res/nse.log'
 end program nse

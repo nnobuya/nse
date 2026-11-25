@@ -1,36 +1,20 @@
-subroutine neutrino( time, ye, rad, dyedt_np, dyedt_pn, istep )
-
-  use mod_set, only: r_neu
-  use mod_neu, only: r_weak_qw, r_weak_qw2
-
+subroutine neutrino(time, rad, x, dyedt, next_time)
+  use mod_const, only: nel
+  use mod_set, only: t_neu, r_neu, i_neutron, i_proton, grid_interval
+  use mod_neu, only: capture_rate
   implicit none
 
-  !..io
-  integer, intent(in):: istep
-  real*8, intent(in) :: time, ye, rad
-  real*8, intent(out):: dyedt_np, dyedt_pn
+  real(8), intent(in) :: time, rad, x(nel)
+  real(8), intent(out) :: dyedt, next_time
+  real(8) :: weight, state(6), nu_capture, antinu_capture
+  integer :: i
 
+  i = grid_interval(t_neu, time)
+  next_time = t_neu(i+1)
+  weight = (time-t_neu(i)) / (next_time-t_neu(i))
+  state = (1.d0-weight)*r_neu(i,:) + weight*r_neu(i+1,:)
 
-  real*8 :: r_nu    , l_nu    , e_nu
-  real*8 :: r_nu_bar, l_nu_bar, e_nu_bar
-
-  integer:: j
-
-
-  r_nu     = r_neu(istep,1)
-  r_nu_bar = r_neu(istep,2)
-  l_nu     = r_neu(istep,3)
-  l_nu_bar = r_neu(istep,4)
-  e_nu     = r_neu(istep,5)
-  e_nu_bar = r_neu(istep,6)
-
-  dyedt_np = r_weak_qw2(   1, r_nu    , l_nu    , e_nu    , rad )
-  dyedt_pn = r_weak_qw2( - 1, r_nu_bar, l_nu_bar, e_nu_bar, rad )
-
-  dyedt_np =   ( 1.d0 - ye ) *dyedt_np
-  dyedt_pn =          - ye   *dyedt_pn
-
-
-  return
-
+  nu_capture = capture_rate(1, state(1), state(3), state(5), rad)
+  antinu_capture = capture_rate(-1, state(2), state(4), state(6), rad)
+  dyedt = nu_capture*x(i_neutron) - antinu_capture*x(i_proton)
 end subroutine neutrino

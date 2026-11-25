@@ -1,6 +1,6 @@
-real*8 function func_coul( na, nz, ye, rho, t9 )
+real*8 function func_coul( nz, ye, rho, t9 )
 
-  use mod_const, only: rm_u, rkb, rkb_mev, h, e_esu, pi
+  use mod_const, only: rm_u, rkb, rkb_mev, e_esu, pi
 
   implicit none
 
@@ -14,25 +14,18 @@ real*8 function func_coul( na, nz, ye, rho, t9 )
   real*8, parameter:: r   =  1.98848d0
 
   !..io
-  integer, intent(in):: na, nz
+  integer, intent(in):: nz
   real*8 , intent(in):: ye, rho, t9
 
-  real*8:: fc, z, t, a_e, gam, gam2
+  real*8:: fc, z, t, inv_a_e, gam
 
 
   z = dble(nz)
   t = t9 *1.d9
 
 
-  a_e = ( ( 3.d0 *rm_u ) /( 4.d0 *pi *rho *ye ) )**( 1.d0 /3.d0 )
-  gam = ( z**( 5.d0 /3.d0 ) *e_esu *e_esu ) /( a_e *rkb *t)
-
-! Ichimaru 1996 eq. (1.13b)
-!  gam = 36.d0 *( dble(nz) /6.d0 )**2 &
-!       & *( dble(na) /12.d0 )**( - 1.d0 /3.d0 ) &
-!       & *( 1.d-6 *rho )**(   1.d0 /3.d0 ) &
-!       & *( 1.d-7 *t   )**( - 1.d0 )
-
+  inv_a_e = exp((log(4.d0*pi/(3.d0*rm_u)) + log(rho) + log(ye)) / 3.d0)
+  gam = z**(5.d0/3.d0) * e_esu**2 * inv_a_e / (rkb*t)
 
   if ( gam > 1.d0 ) then
      fc = a1 *gam + 4.d0 *a2 *gam**0.25d0 &

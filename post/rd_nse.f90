@@ -1,5 +1,6 @@
 program rd_nse
 
+  use, intrinsic :: iso_fortran_env, only: iostat_end
   implicit none
 
   !..param.
@@ -20,10 +21,10 @@ program rd_nse
 
 
   !..open
-  open(50, file = '../res/nse.dat', form = 'unformatted', action = 'read')
-  open(60, file = './res/part.dat'  , action = 'write')
-  open(61, file = './res/graph.dat' , action = 'write')
-  open(62, file = './res/rhotye.dat', action = 'write')
+  open(50, file = '../res/nse.dat', status = 'old', form = 'unformatted', action = 'read')
+  open(60, file = './res/part.dat'  , status = 'replace', action = 'write')
+  open(61, file = './res/graph.dat' , status = 'replace', action = 'write')
+  open(62, file = './res/rhotye.dat', status = 'replace', action = 'write')
 
 
   if     ( nset == 1 ) then
@@ -33,7 +34,7 @@ program rd_nse
   else if( nset == 3 ) then
      n_out =  6  !! Odrzywolek FIG.3 *
   else if( nset == 4 ) then
-     n_out =  6  !! Odrzywolek FIG.4 
+     n_out =  9  !! Odrzywolek FIG.4
   else if( nset == 5 ) then
      n_out = 10  !! Odrzywolek FIG.5 *
   else if( nset == 6 ) then
@@ -70,7 +71,8 @@ program rd_nse
 
   do
      read(50,iostat=ier) time, ye, rho, t9, ye_in, rho_in, t9_in, x(1:nel)
-     if(ier /= 0) exit
+     if(ier == iostat_end) exit
+     if(ier /= 0) error stop 'Invalid NSE composition record'
 
      write(62,'(1p3e14.5)') rho, t9, ye
 

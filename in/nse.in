@@ -1,15 +1,15 @@
 #### calc. param. ###
-# nbet: beta-decay(0:table, 1:wagoner)
+# nbet: weak rate model (0: tabulated rates)
     0
 # neu : neutrino (0:off, 1:on)
     0
-# n_in: input format; 0: t, rho, temp (time evol), 1: ye, rho, temp (table)
+# n_in: 0: time[s], rho[g/cm3], T[K], radius[cm]; 1: Ye, T9, log10(rho[g/cm3])
     1
-# nfreq: frequency of output (nfreq0: nse.dat, nfreq: others)
+# Trajectory output intervals (nfreq0: nse.dat, nfreq: hydro.out)
    20     1
 
 #### init condition
-# Temperater limit
+# Temperature cutoff [K] for trajectory mode
   9.00000000E+09
 # Time minimum
   4.37000000E-01
@@ -17,5 +17,7 @@
   4.90642351E-01
 # Time initial
   0.00000000E+00
-# dtime initial
+# Initial time step [s]
   1.00000000E-04
+# Maximum time step [s]
+  1.00000000E-03

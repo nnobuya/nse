@@ -1,5 +1,6 @@
 program ch_nse
 
+  use, intrinsic :: iso_fortran_env, only: iostat_end
   implicit none
 
   integer:: nel
@@ -14,9 +15,9 @@ program ch_nse
 
 
   !..open
-  open(50, file = '../res/nse.dat', form = 'unformatted', action = 'read')
+  open(50, file = '../res/nse.dat', status = 'old', form = 'unformatted', action = 'read')
 
-  open(60, file = './out.dat', action = 'write')
+  open(60, file = './out.dat', status = 'replace', action = 'write')
 
 
   read(50) nel
@@ -28,16 +29,16 @@ program ch_nse
 
   do
 
-     nout = nout + 1
-
      read(50,iostat=ierr) time, ye, rho, t9, ye_in, rho_in, t9_in, x(1:nel)
 
-     if(ierr /= 0) exit
+     if(ierr == iostat_end) exit
+     if(ierr /= 0) error stop 'Invalid NSE composition record'
+     nout = nout + 1
 
      !..output
 
      do i = 1, nel
-        write(60,'(3i5,1p2e15.5)') &
+        write(60,'(3i5,2(1x,es17.9e3))') &
              & na(i), nz(i), na(i) - nz(i), x(i), x(i) /dble(na(i))
      end do
      write(60,*)
@@ -49,8 +50,5 @@ program ch_nse
   close(50)
 
   write(*,*) nout
-
-
-  stop
 
 end program ch_nse

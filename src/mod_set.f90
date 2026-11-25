@@ -1,216 +1,249 @@
 module mod_set
-
+  use, intrinsic :: ieee_arithmetic, only: ieee_is_finite, ieee_value, ieee_quiet_nan
+  use, intrinsic :: iso_fortran_env, only: error_unit, iostat_end
   use mod_const, only: nel
-
   implicit none
-
   private
-  public:: na, nz, nn, ra, rz, rn, name, be, qm, spin, npt, cpt, ct9, &
-       & nbet, neu, ndt, n_in, nfreq0, nfreq, &
-       & rti, rrh, rte, rye, rrh_lg, rrd, &
-       & temp_lim, t_min, dt_init, ti_init, ye_init, &
-       & set_nuclei, set_rhot, set_init, qm_n, qm_p, &
-       & r_neu
 
-  !..rhot
-  integer:: ndt
-  integer:: n_in, neu, nfreq0, nfreq
-  real*8 :: ti_init, dt_init, ye_init
-  real*8 :: temp_lim, t_min !! limit value
-  real*8, allocatable :: rti(:), rrh(:), rte(:), rye(:), rrh_lg(:), rrd(:)
+  public :: na, nz, ra, rz, name, be, qm, spin, npt, cpt, ct9, i_neutron, i_proton
+  public :: neu, ndt, n_in, nfreq0, nfreq, rti, rrh, rte, rye, rrd
+  public :: temp_lim, t_min, dt_init, dt_max, ti_init, ye_init, t_neu, r_neu
+  public :: set_nuclei, set_rhot, set_init, set_neutrino, grid_interval
 
-  !..neutrino
-  real*8, allocatable :: r_neu(:,:)
+  integer :: ndt, n_in, neu, nfreq0, nfreq
+  real(8) :: ti_init, dt_init, dt_max, ye_init, temp_lim, t_min
+  real(8), allocatable :: rti(:), rrh(:), rte(:), rye(:), rrd(:)
+  real(8), allocatable :: t_neu(:), r_neu(:,:)
 
-  !..form bet
-  integer   :: nbet
-
-  integer:: nn(1:nel), na(1:nel), nz(1:nel)
-  real*8 :: qm_n, qm_p
-  real*8 :: rn(1:nel), ra(1:nel), rz(1:nel)
-  real*8 :: be(1:nel), qm(1:nel), spin(1:nel)
-
-  integer:: npt
-  real*8, allocatable:: cpt(:,:), ct9(:)
-  character :: name(1:nel)*14
-
-   !-----data for network-construction
-   !     imas : left hanside mass number
-   !     jel  : number of nuclei for given z
-   !     izr  : number to reduce p-rich nuclei for given z
-   !     inr  : number to reduce n-rich nuclei for given z
-
+  integer :: na(nel), nz(nel), i_neutron, i_proton, npt
+  real(8) :: ra(nel), rz(nel), be(nel), qm(nel), spin(nel)
+  real(8), allocatable :: cpt(:,:), ct9(:)
+  character(len=14) :: name(nel)
 
 contains
 
+  subroutine next_record(io, line, status)
+    integer, intent(in) :: io
+    character(len=*), intent(out) :: line
+    integer, intent(out) :: status
+    integer :: comment
+
+    do
+       read(io,'(a)',iostat=status) line
+       if (status /= 0) return
+       comment = scan(line, '#!')
+       if (comment /= 0) line(comment:) = ' '
+       if (len_trim(line) /= 0) return
+    end do
+  end subroutine next_record
+
+  integer function count_records(io) result(rows)
+    integer, intent(in) :: io
+    character(len=1024) :: line
+    integer :: status
+
+    rows = 0
+    do
+       call next_record(io, line, status)
+       if (status == iostat_end) exit
+       if (status /= 0) error stop 'Cannot read input file'
+       rows = rows + 1
+    end do
+    rewind(io)
+  end function count_records
 
   subroutine set_rhot(io)
+    integer, intent(in) :: io
+    character(len=1024) :: line
+    integer :: i, status
+    real(8) :: values(4), missing
 
-    implicit none
+    ndt = count_records(io)
+    if (ndt == 0) error stop 'The thermodynamic input is empty'
+    if (n_in == 0 .and. ndt < 2) error stop 'A trajectory needs at least two times'
+    allocate(rti(ndt), rrh(ndt), rte(ndt), rye(ndt), rrd(ndt))
+    missing = ieee_value(0.d0, ieee_quiet_nan)
 
-    integer, intent(in):: io
-
-    real*8 :: r1
-    integer:: i, j, ier
-
-
-    if ( n_in == 0 ) then
-       ndt = 0
-    else
-       ndt  = -1
-    end if
-
-    lp_ndt: do
-       read(io,*,iostat = ier )
-
-       if(ier /= 0) exit lp_ndt
-
-       ndt = ndt + 1
-    end do lp_ndt
-
-
-    allocate ( rti(1:ndt), &
-         & rrh(1:ndt), rrh_lg(1:ndt), rte(1:ndt), rye(1:ndt), &
-         & rrd(1:ndt), stat = ier)
-    if(ier /= 0) stop 'qnse(): error'
-
-    !! neutrino
-    allocate( r_neu(1:ndt,1:6), stat = ier)
-    if(ier /= 0) stop 'set_nuclei(): error '
-
-
-    if( n_in == 0 ) then
-       rewind(io)
-       do i = 1, ndt
-          read(io,*) rti(i), rrh(i), rte(i), rrd(i)
-       end do
-       rye(1:ndt) = 0.d0
-
-       !!neutrino
-       if( neu == 1 ) then
-          do i = 1, ndt
-             read(52,*) r1, ( r_neu(i,j), j = 1, 6 )
-          end do
+    do i = 1, ndt
+       call next_record(io, line, status)
+       if (status /= 0) error stop 'Cannot read thermodynamic input'
+       values = missing
+       if (n_in == 0) then
+          read(line,*,iostat=status) values
+          if (status /= 0 .or. .not. all(ieee_is_finite(values))) call invalid_row(i)
+          if (any(values(2:3) <= 0.d0) .or. values(4) < 0.d0) call invalid_row(i)
+          rti(i) = values(1)
+          rrh(i) = values(2)
+          rte(i) = values(3)
+          rrd(i) = values(4)
+       else
+          read(line,*,iostat=status) values(1:3)
+          if (status /= 0 .or. .not. all(ieee_is_finite(values(1:3)))) call invalid_row(i)
+          if (values(1) <= 0.d0 .or. values(1) >= 1.d0 .or. values(2) <= 0.d0) call invalid_row(i)
+          if (values(2) >= huge(0.d0)/1.d9) call invalid_row(i)
+          if (values(3) <= log10(tiny(0.d0)) .or. values(3) >= log10(huge(0.d0))) call invalid_row(i)
+          rye(i) = values(1)
+          rte(i) = values(2) * 1.d9
+          rrh(i) = 10.d0 ** values(3)
        end if
-
-    else
-       rewind(io)
-       read(io,*)
-       do i = 1, ndt
-          read(io,*) rye(i), rte(i), rrh_lg(i)
-       end do
-
-       rte(1:ndt) = rte(1:ndt) *1.d9
-       rrh(1:ndt) = 10.d0**rrh_lg(1:ndt)
-
-       rti(1:ndt) = 0.d0
-       rrd(1:ndt) = 0.d0
-    end if
-
+    end do
     close(io)
 
-    return
+    if (n_in == 0) then
+       if (any(rti(2:) <= rti(:ndt-1))) error stop 'Trajectory times must strictly increase'
+       if (ti_init < rti(1) .or. ti_init > rti(ndt)) error stop 'Initial time is outside the trajectory'
+    end if
+
+  contains
+
+    subroutine invalid_row(row)
+      integer, intent(in) :: row
+      write(error_unit,'(a,i0)') 'Invalid thermodynamic input at data row ', row
+      error stop 1
+    end subroutine invalid_row
 
   end subroutine set_rhot
 
+  subroutine set_neutrino(io)
+    integer, intent(in) :: io
+    character(len=1024) :: line
+    integer :: rows, i, status
+    real(8) :: values(7)
 
+    rows = count_records(io)
+    if (rows < 2) error stop 'Neutrino data need at least two times'
+    allocate(t_neu(rows), r_neu(rows,6))
+    do i = 1, rows
+       call next_record(io, line, status)
+       if (status /= 0) error stop 'Cannot read neutrino input'
+       values = ieee_value(0.d0, ieee_quiet_nan)
+       read(line,*,iostat=status) values
+       if (status /= 0 .or. .not. all(ieee_is_finite(values))) error stop 'Invalid neutrino data row'
+       if (any(values(2:) < 0.d0)) error stop 'Neutrino radii, luminosities and energies must be nonnegative'
+       if (any(values(4:5) > 0.d0 .and. values(6:7) <= 0.d0)) error stop 'Positive luminosity needs positive energy'
+       t_neu(i) = values(1)
+       r_neu(i,:) = values(2:)
+    end do
+    close(io)
+    if (any(t_neu(2:) <= t_neu(:rows-1))) error stop 'Neutrino times must strictly increase'
+    if (ti_init < t_neu(1) .or. ti_init > t_neu(rows)) error stop 'Initial time is outside the neutrino data'
+  end subroutine set_neutrino
 
   subroutine set_init(io)
-
-    implicit none
-
-    !..io
     integer, intent(in) :: io
+    character(len=1024) :: line
+    integer :: nbet, status
 
-    read(io,*)
-    read(io,*)
-    read(io,*) nbet
-    read(io,*)
-    read(io,*) neu
-    read(io,*)
-    read(io,*) n_in
-    read(io,*)
-    read(io,*) nfreq0, nfreq
-    read(io,*)
-    read(io,*)
-    read(io,*)
-    read(io,*) temp_lim
-    read(io,*)
-    read(io,*) t_min
-    read(io,*)
-    read(io,*) ye_init
-    read(io,*)
-    read(io,*) ti_init
-    read(io,*)
-    read(io,*) dt_init
-
+    nbet = integer_setting()
+    neu = integer_setting()
+    n_in = integer_setting()
+    call next_record(io, line, status)
+    if (status /= 0) error stop 'Missing output frequency'
+    nfreq0 = 0
+    nfreq = 0
+    read(line,*,iostat=status) nfreq0, nfreq
+    if (status == iostat_end .and. nfreq0 > 0) then
+       nfreq = nfreq0
+    else if (status /= 0) then
+       error stop 'Invalid output frequency'
+    end if
+    temp_lim = real_setting()
+    t_min = real_setting()
+    ye_init = real_setting()
+    ti_init = real_setting()
+    dt_init = real_setting()
+    call next_record(io, line, status)
+    dt_max = 1.d-3
+    if (status == 0) then
+       dt_max = ieee_value(0.d0, ieee_quiet_nan)
+       read(line,*,iostat=status) dt_max
+       if (status /= 0 .or. .not. ieee_is_finite(dt_max)) error stop 'Invalid maximum time step'
+    else if (status /= iostat_end) then
+       error stop 'Cannot read nse.in'
+    end if
     close(io)
 
+    if (nbet /= 0) error stop 'Only nbet=0 (tabulated weak rates) is supported'
+    if (neu < 0 .or. neu > 1 .or. n_in < 0 .or. n_in > 1) error stop 'neu and n_in must be 0 or 1'
+    if (n_in == 1 .and. neu == 1) error stop 'Neutrino irradiation requires a time trajectory (n_in=0)'
+    if (nfreq0 <= 0 .or. nfreq <= 0) error stop 'Output frequencies must be positive'
+    if (n_in == 0) then
+       if (ye_init <= 0.d0 .or. ye_init >= 1.d0) error stop 'Initial Ye must be between zero and one'
+       if (dt_init <= 0.d0 .or. dt_max <= 0.d0) error stop 'Time steps must be positive'
+    end if
 
-    return
+  contains
+
+    integer function integer_setting() result(value)
+      call next_record(io, line, status)
+      if (status /= 0) error stop 'Missing integer setting in nse.in'
+      value = -1
+      read(line,*,iostat=status) value
+      if (status /= 0) error stop 'Invalid integer setting in nse.in'
+    end function integer_setting
+
+    real(8) function real_setting() result(value)
+      call next_record(io, line, status)
+      if (status /= 0) error stop 'Missing real setting in nse.in'
+      value = ieee_value(0.d0, ieee_quiet_nan)
+      read(line,*,iostat=status) value
+      if (status /= 0 .or. .not. ieee_is_finite(value)) error stop 'Invalid real setting in nse.in'
+    end function real_setting
 
   end subroutine set_init
 
-
   subroutine set_nuclei
+    integer :: i, j, k, count, neutrons, status
 
-    implicit none
-
-    integer :: i, j, k, js, je, ier
-
-
-    qm_n = 0.d0
-    qm_p = 0.d0
-
-    read(40,*) npt
-
-    allocate( ct9(1:npt), cpt(1:npt,1:nel), stat = ier)
-    if(ier /= 0) stop 'set_nuclei(): error '
-
-
-    !..t9 grid
+    read(40,*,iostat=status) npt
+    if (status /= 0) error stop 'Cannot read partition temperature count'
+    if (npt < 2) error stop 'The partition table needs at least two temperatures'
+    allocate(ct9(npt), cpt(npt,nel))
     do i = 1, npt, 12
-       read(40,*) ( ct9(j), j = i, i + 11 )
+       read(40,*) (ct9(j), j=i,min(i+11,npt))
     end do
+    if (.not. all(ieee_is_finite(ct9))) error stop 'Nonfinite partition temperature'
+    if (ct9(1) <= 0.d0 .or. any(ct9(2:) <= ct9(:npt-1))) error stop 'Invalid partition temperature grid'
 
-
-    !..pt func.
-    read(40,*) j
-    if (j /= nel) stop 'error'
-
+    read(40,*) count
+    if (count /= nel) error stop 'Unexpected number of nuclides in partition table'
+    i_neutron = 0
+    i_proton = 0
     do i = 1, nel
-       read(40,*) name(i), na(i), nz(i), nn(i), spin(i), qm(i)
+       read(40,*) name(i), na(i), nz(i), neutrons, spin(i), qm(i)
+       if (na(i) < 1 .or. nz(i) < 0 .or. nz(i) > na(i) .or. neutrons /= na(i)-nz(i)) error stop 'Invalid nuclide'
+       if (.not. all(ieee_is_finite([spin(i), qm(i)]))) error stop 'Nonfinite nuclear spin or mass'
+       if (spin(i) < 0.d0) error stop 'Negative nuclear spin'
        do k = 1, npt, 8
-          js = k
-          je = k + 7
-          read(40,*) ( cpt(j,i), j =  js,  je )
+          read(40,*) (cpt(j,i), j=k,min(k+7,npt))
        end do
+       if (na(i) == 1 .and. nz(i) == 0) i_neutron = i
+       if (na(i) == 1 .and. nz(i) == 1) i_proton = i
     end do
     close(40)
-
-    cpt(1:npt,1:nel) = log10(cpt(1:npt,1:nel))
-
-    ra(1:nel) = dble(na(1:nel))
-    rz(1:nel) = dble(nz(1:nel))
-    rn(1:nel) = dble(nn(1:nel))
-
-    do i = 1, nel
-       if(na(i) == 1 .and. nz(i) == 0) qm_n = qm(i)
-       if(na(i) == 1 .and. nz(i) == 1) qm_p = qm(i)
-
-       if( qm_n /= 0 .and. qm_p /= 0 ) exit
-
-    end do
-
-    if(qm_n == 0 .and. qm_p == 0) stop 'set_nuclei(): no p or n'
-
-    be(1:nel) = rn(1:nel) *qm_n + rz(1:nel) *qm_p - qm(1:nel)
-
-
-    return
-
+    if (i_neutron == 0 .or. i_proton == 0) error stop 'Partition table must include free neutrons and protons'
+    if (.not. all(ieee_is_finite(cpt))) error stop 'Nonfinite partition function'
+    if (any(cpt <= 0.d0)) error stop 'Nonpositive partition function'
+    cpt = log10(cpt)
+    ra = real(na,8)
+    rz = real(nz,8)
+    be = (ra-rz)*qm(i_neutron) + rz*qm(i_proton) - qm
   end subroutine set_nuclei
 
+  integer function grid_interval(grid, value) result(lo)
+    real(8), intent(in) :: grid(:), value
+    integer :: hi, mid
 
+    lo = 1
+    hi = size(grid)
+    do while (hi-lo > 1)
+       mid = (lo+hi)/2
+       if (value < grid(mid)) then
+          hi = mid
+       else
+          lo = mid
+       end if
+    end do
+  end function grid_interval
 
 end module mod_set

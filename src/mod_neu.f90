@@ -1,64 +1,27 @@
 module mod_neu
-
-  use mod_const, only: pi
-
   implicit none
-
-  real*8 , parameter:: delta = 1.293d0, Gf = 1.16639d-7
-  real*8 , parameter:: a = 1.26d0
-
+  private
+  public :: capture_rate
 
 contains
 
+  real(8) function capture_rate(direction, r_nu, luminosity, energy, radius) result(rate)
+    integer, intent(in) :: direction
+    real(8), intent(in) :: r_nu, luminosity, energy, radius
+    real(8), parameter :: delta = 1.293d0
+    real(8) :: rad, geometry
 
-  real*8 function r_weak_qw( mode, r_nu, l, e, rad )
-
-    implicit none
-
-    integer, intent(in):: mode
-    real*8 , intent(in):: r_nu, l, e, rad
-
-    real*8 :: x
-
-
-    if( rad > r_nu) then
-       x = sqrt( 1.d0 - (r_nu /rad)**2 )
-       r_weak_qw = ( (1.d0 + 3.d0*a**2) /2.d0 /pi**2 ) &
-            & * Gf**2 *( L /r_nu**2 ) &
-            & * ( E + dble(mode) *2.d0 * delta + 1.2d0 *delta**2 /E) &
-            & * (1.d0 - x)
-    else
-       r_weak_qw = 0.d0
+    rate = 0.d0
+    if (luminosity == 0.d0) return
+    if (radius <= 0.d0 .or. radius < r_nu .or. energy <= 0.d0) then
+       error stop 'Neutrino absorption needs positive energy and a fluid radius outside the emitting surface'
     end if
-
-    return
-
-  end function r_weak_qw
-
-
-
-  real*8 function r_weak_qw2( mode, r_nu, l_in, e, rad_in )
-
-    implicit none
-
-    integer, intent(in):: mode
-    real*8 , intent(in):: r_nu, e, l_in, rad_in
-
-    real*8:: l, rad
-
-    L   =   L_in *1.d-51
-    rad = rad_in *1.d-6
-
-    r_weak_qw2 = &
-         & 4.83d0 *L &
-         & *(E + dble(mode) *2.d0*delta + 1.2d0 * delta**2 /E ) /rad /rad
-
-
-    return
-
-  end function r_weak_qw2
-
-
-
+    ! Qian-Woosley spectral-moment approximation for free streaming.
+    ! radius and r_nu are in cm, luminosity in erg/s, energy in MeV.
+    rad = radius * 1.d-6
+    geometry = 2.d0 / (1.d0 + sqrt(max(0.d0, 1.d0-(r_nu/radius)**2)))
+    rate = 4.83d0 * (luminosity*1.d-51) * geometry / rad**2 &
+         * (energy + direction*2.d0*delta + 1.2d0*delta**2/energy)
+  end function capture_rate
 
 end module mod_neu

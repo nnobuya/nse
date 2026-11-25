@@ -1,63 +1,45 @@
 program rhoye
-
+  use, intrinsic :: iso_fortran_env, only: iostat_end
   implicit none
 
-  real*8 :: ye, de, te
-  integer:: n_conv, i_try, io
-  integer:: num_conv = 0, num_bad = 0, num_not = 0
+  real(8) :: time, ye, t9, log_rho
+  integer :: step, nse_status, weak_status, io, status, counts(0:4), bit
 
-  integer:: i, ier
-  real*8 :: ye0 = 0.d0
-  character:: ifl(1:3)*50, ofl(1:3)*50
+  character(len=128) :: header
+  logical :: bit_masks
 
+  open(50,file='../res/nse.log',status='old',action='read')
+  open(60,file='./res/conv_not.dat',status='replace',action='write')
+  open(61,file='./res/conv_good.dat',status='replace',action='write')
+  open(62,file='./res/conv_bad.dat',status='replace',action='write')
+  read(50,'(a)') header
+  bit_masks = index(header,'bit masks') /= 0
 
-
-  open(50, file = '../res/converge.log', form = 'unformatted', action = 'read')
-
-  open(60, file = './res/conv_not.dat' , status = 'replace', action = 'write')
-  open(61, file = './res/conv_good.dat', status = 'replace', action = 'write')
-  open(62, file = './res/conv_bad.dat' , status = 'replace', action = 'write')
-
-
-  rd_loop: do
-
-     read(50,iostat=ier) ye, de, te, n_conv, i_try
-     if( ier /= 0 ) exit rd_loop
-
-     if ( ye /= ye0 ) then
-        write(*,'(5x,"ye =",f7.3)') ye
-        ye0 = ye
+  counts = 0
+  do
+     read(50,*,iostat=status) step,time,ye,t9,log_rho,nse_status,weak_status
+     if (status == iostat_end) exit
+     if (status /= 0) error stop 'Invalid NSE log record'
+     if (.not. bit_masks) then
+        select case (nse_status)
+        case (3)
+           nse_status = 4
+        case (4)
+           nse_status = 8
+        end select
      end if
-
-     !..count
-     if ( n_conv == 0 ) then
-        num_conv = num_conv + 1
-     else if( n_conv == 1) then
-        num_bad  = num_bad  + 1
-     else if( n_conv == -1) then
-        num_not  = num_not  + 1
+     if (nse_status < 0 .or. nse_status > 15) error stop 'Unknown NSE result status'
+     if (nse_status == 0) then
+        counts(0) = counts(0)+1
+        io = 61
      else
-        stop 'error'
+        do bit = 0, 3
+           if (btest(nse_status,bit)) counts(bit+1) = counts(bit+1)+1
+        end do
+        io = merge(60,62,btest(nse_status,0))
      end if
+     write(io,'(4(1x,es17.9e3),1x,i0)') ye,log_rho,log10(t9),log_rho+log10(ye),nse_status
+  end do
 
-
-     io = 61 + n_conv
-
-     write(io,'(1p4e14.5)') &
-          & ye, log10(de), log10(te), log10(de *ye)
-
-  end do rd_loop
-
-  close(50)
-  close(60)
-  close(61)
-  close(62)
-
-  write(*,'(x,"converged",7x,"bad",7x,"not")')
-  write(*,'(3i10)') num_conv, num_bad, num_not
-
-
-
-  stop
-
+  write(*,'(a,5(1x,i0))') 'Accepted, solver failure, density outside, temperature outside, degenerate:', counts
 end program rhoye
