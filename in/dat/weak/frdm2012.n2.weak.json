@@ -1,0 +1,16 @@
+{
+  "chart": "../nuclear/frdm2012.n2",
+  "chart_sha256": "3c5bad3ce20998756718674589ea5f2170a19d78369907f7f008609b1ec1f228",
+  "mass_model": "frdm2012",
+  "nuclei": 7458,
+  "weak_file_sha256": "3df0d69f50bb45de895d8aae2bdcee925d74316da9bf7ae912bfedf6fa61ebc2",
+  "inputs_sha256": {
+    "weak_rates.sqlite": "a337807f681f1dddbec2e25084729383ed012471250d38244a7ad0dae5ba9fa8",
+    "nubase_4.mas20.txt": "1585a5eea86c5e17e90307c7e6e786d060049c4039e392a261ff6db977df9859",
+    "beta_decay_marketin.dat": "e44450c15b2bedbc16d2b433a25faae88f72043f3f3e1a0cce6a16e484a9c0ac",
+    "beta_decay_moeller.dat": "384a3a1f53ec0158a13602880f1999e9c20387851afc976e3cd41e189bd50cab",
+    "mass_1.mas20.txt": "e8599c6d7f724fac91934e59f1b9de8fb8f63e820f4b39456b790665ed2a3307",
+    "frdm2012.csv": "a01b2ce255da973ab328980a387722427deffed6db6573ddcfcd53d2beca626a"
+  },
+  "weak_tables_sha256": "bf3224ea55ec1028f2326b7a15cc55ac017e395fddbc645d22a48363943081ae"
+}

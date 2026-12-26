@@ -7,7 +7,7 @@ module mod_set
   public :: na, nz, ra, rz, name, be, qm, spin, npt, cpt, ct9, i_neutron, i_proton
   public :: neu, ndt, n_in, nfreq0, nfreq, rti, rrh, rte, rye, rrd
   public :: temp_lim, t_min, dt_init, dt_max, ti_init, ye_init, t_neu, r_neu
-  public :: nucleon_statistics, nuclear_data, nel
+  public :: nucleon_statistics, nuclear_data, weak_data, nel
   public :: set_nuclei, set_rhot, set_init, set_neutrino, grid_interval
 
   character(len=11) :: nucleon_statistics
@@ -16,7 +16,7 @@ module mod_set
   real(8), allocatable :: rti(:), rrh(:), rte(:), rye(:), rrd(:)
   real(8), allocatable :: t_neu(:), r_neu(:,:)
 
-  character(len=1024) :: nuclear_data
+  character(len=1024) :: nuclear_data, weak_data
   integer, protected :: nel
   integer :: i_neutron, i_proton, npt
   integer, allocatable :: na(:), nz(:)
@@ -142,8 +142,8 @@ contains
     integer, intent(in) :: io
     character(len=1024) :: line
     integer :: nbet, status
-    character(len=*), parameter :: data_key = 'nuclear_data='
-    logical :: got_nuclear_data
+    character(len=*), parameter :: data_key = 'nuclear_data=', weak_key = 'weak_data='
+    logical :: got_nuclear_data, got_weak_data
 
     nbet = integer_setting()
     neu = integer_setting()
@@ -166,12 +166,14 @@ contains
     dt_max = 1.d-3
     nucleon_statistics = 'classical'
     nuclear_data = 'dat/part.ame.fz4421'
+    weak_data = ''
     got_nuclear_data = .false.
+    got_weak_data = .false.
     call next_record(io, line, status)
     if (status == 0) then
        line = adjustl(line)
        if (line /= 'classical' .and. line /= 'fermi_dirac' .and. &
-            index(line,data_key) /= 1) then
+            index(line,data_key) /= 1 .and. index(line,weak_key) /= 1) then
           dt_max = ieee_value(0.d0, ieee_quiet_nan)
           read(line,*,iostat=status) dt_max
           if (status /= 0 .or. .not. ieee_is_finite(dt_max)) error stop 'Invalid maximum time step'
@@ -192,15 +194,20 @@ contains
           got_nuclear_data = .true.
           nuclear_data = adjustl(line(len(data_key)+1:))
           if (len_trim(nuclear_data) == 0) error stop 'Missing path after nuclear_data='
+       else if (index(line,weak_key) == 1) then
+          if (got_weak_data) error stop 'Duplicate weak_data setting'
+          got_weak_data = .true.
+          weak_data = adjustl(line(len(weak_key)+1:))
+          if (len_trim(weak_data) == 0) error stop 'Missing path after weak_data='
        else
-          error stop 'Expected nuclear_data=PATH=PATH or end of nse.in'
+          error stop 'Expected nuclear_data=PATH, weak_data=PATH or end of nse.in'
        end if
        call next_record(io, line, status)
     end do
     if (status /= iostat_end) error stop 'Cannot read nse.in'
     close(io)
 
-    if (nbet /= 0) error stop 'Only nbet=0 is supported (tabulated weak rates)'
+    if (nbet /= 0) error stop 'Only nbet=0 is supported. Select extended rates with weak_data=PATH'
     if (neu < 0 .or. neu > 1 .or. n_in < 0 .or. n_in > 2) error stop 'Invalid neu or n_in'
     if (n_in /= 0 .and. neu == 1) error stop 'Neutrino irradiation requires a time trajectory (n_in=0)'
     if (n_in == 2 .and. nucleon_statistics /= 'fermi_dirac') error stop 'Beta equilibrium requires fermi_dirac'

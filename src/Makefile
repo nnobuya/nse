@@ -48,7 +48,9 @@ eq_nse.o fermi_nse.o new_raph.o part_func.o: mod_const.mod mod_set.mod
 neutrino.o: mod_set.mod mod_neu.mod
 ofile.o therm.o: mod_set.mod
 sstate.o: mod_const.mod mod_set.mod mod_ffn.mod
-nse.o: mod_const.mod mod_set.mod mod_out.mod mod_ffn.mod mod_beta.mod
+mod_weak_phase.o mod_weak_phase.mod: mod_const.mod mod_beta.mod
+mod_weak_extended.o mod_weak_extended.mod: mod_set.mod mod_beta.mod mod_const.mod mod_weak_phase.mod
+nse.o: mod_const.mod mod_set.mod mod_out.mod mod_ffn.mod mod_beta.mod mod_weak_extended.mod
 
 clean:
 	$(RM) $(PRG) $(OBJ) $(MOD)

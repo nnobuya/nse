@@ -1,5 +1,6 @@
 """Integration regressions for the gfortran build (make -C src)."""
 
+import csv
 from pathlib import Path
 import math
 import struct
@@ -24,7 +25,7 @@ class NSETest(unittest.TestCase):
 
     def run_nse(self, *, table=None, trajectory=None, radiation=None, min_time=0, start=0,
                 max_step=0.001, weak_model=0, ye=0.5, nucleon_statistics=None, beta_equilibrium=False,
-                nuclear_data=None):
+                nuclear_data=None, weak_data=None):
         mode = 2 if beta_equilibrium else int(trajectory is None)
         settings = [weak_model, int(radiation is not None), mode, "1 1", 6e9,
                     min_time, ye, start, 1e-4]
@@ -34,6 +35,8 @@ class NSETest(unittest.TestCase):
             settings.append(nucleon_statistics)
         if nuclear_data is not None:
             settings.append(f"nuclear_data={nuclear_data}")
+        if weak_data is not None:
+            settings.append(f"weak_data={weak_data}")
         (self.inputs / "nse.in").write_text("\n".join(map(str, settings)) + "\n")
         if trajectory is not None:
             (self.inputs / "hydro.in").write_text(trajectory)
@@ -97,6 +100,44 @@ class NSETest(unittest.TestCase):
         self.assertEqual(solutions[3][2][5], 1e15)
         self.assertLess(solutions[3][2][2], solutions[3][2][5])
 
+    def test_extended_weak_lookup_falls_through_and_keeps_exact_grid_nodes(self):
+        (self.inputs / "chart").write_text(
+            "2\n1 100\n3\nn 1 0 1 .5 8.0713\n1 1\n"
+            "p 1 1 0 .5 7.28897\n1 1\nNi65 65 28 37 .5 -65\n1 1\n"
+        )
+        closed = "closed_charge 0 0\n"
+        (self.inputs / "rates").write_text(
+            "NSE_WEAK_CHART_V1\n3\n1 0 8.0713 0 0\n" + closed * 4
+            + "1 1 7.28897 0 0\n" + closed * 4 + "65 28 -65 1 17\n"
+            + "Langanke2003 -17 0.0005\n" + closed * 2 + "Marketin2016 18 0.002\n"
+        )
+        (self.inputs / "weak_tables.dat").write_text(
+            "NSE_WEAK_TABLES_V1\n3\n"
+            "65 28 1 original 2 2\n1 1.5\n10 12\n-1 1 -1 1\n-1 1 -1 1\n"
+            "65 28 1 hole 2 2\n1 1.5\n10 12\n1 2 1 2\n1 2 0 0\n"
+            "65 28 1 mixed 2 2\n1 1.5\n10 12\n2 2 3 3\n2 2 2 2\n"
+        )
+        result = self.run_nse(table=".1 10 11\n.1 20 12\n.1 20 13.5\n",
+                              nucleon_statistics="fermi_dirac", nuclear_data="chart", weak_data="rates")
+        self.assertEqual(result.returncode, 0, result.stderr)
+        with (self.outputs / "weak_rates.csv").open() as source:
+            rows = [row for row in csv.DictReader(source) if row["parent"] == "Ni65"]
+        ec = [row for row in rows if row["channel"] == "ec"]
+        self.assertEqual([row["source"] for row in ec], ["mixed", "original", "Langanke2003"])
+        self.assertAlmostEqual(float(ec[0]["rate_s_1"]), 100.0)
+        self.assertAlmostEqual(float(ec[1]["rate_s_1"]), 10.0)
+        self.assertGreater(float(ec[2]["rate_s_1"]), 0.0)
+        self.assertTrue(all(int(row[21]) == 0 for row in self.rows("nse.tbl")))
+        self.assertGreater(float(self.rows("nse.tbl")[1][15]), 0.0)
+        # A mismatched parent mass must be rejected before the outputs are touched.
+        chart = self.inputs / "chart"
+        chart.write_text(chart.read_text().replace("-65", "-64"))
+        result = self.run_nse(table=".1 10 11\n", nucleon_statistics="fermi_dirac",
+                              nuclear_data="chart", weak_data="rates")
+        self.assertNotEqual(result.returncode, 0)
+        self.assertIn("NSE chart masses disagree", result.stderr)
+        self.assertEqual(len(self.rows("nse.tbl")), 3)
+
     def test_bundled_nuclear_charts(self):
         for model, counts in ("frdm2012", (7297, 7458, 7519)), ("bskg4", (6928, 7033, 7050)):
             for variant, count in zip(("n0", "n2", "n3", "talys.n0"), (*counts, counts[0])):
@@ -111,6 +152,32 @@ class NSETest(unittest.TestCase):
                     self.assertAlmostEqual(math.fsum(x), 1.0, delta=1e-10)
                     self.assertAlmostEqual(math.fsum(zi/ai*xi for ai, zi, xi in zip(a, z, x)),
                                            0.0359438357, delta=1e-10)
+
+    def test_bundled_weak_rates(self):
+        import hashlib
+        import json
+
+        directory = ROOT / "in/dat/weak"
+        shared = hashlib.sha256((directory / "weak_tables.dat").read_bytes()).hexdigest()
+        for model in ("frdm2012", "bskg4"):
+            for width in ("n0", "n2", "n3"):
+                chart = f"{model}.{width}"
+                rate = directory / f"{chart}.weak"
+                with self.subTest(chart=chart):
+                    manifest = json.loads(rate.with_suffix(".weak.json").read_text())
+                    self.assertEqual(manifest["weak_tables_sha256"], shared)
+                    self.assertEqual(manifest["weak_file_sha256"], hashlib.sha256(rate.read_bytes()).hexdigest())
+                    chart_path = directory / manifest["chart"]
+                    self.assertEqual(manifest["chart_sha256"], hashlib.sha256(chart_path.read_bytes()).hexdigest())
+                    result = self.run_nse(table=".0359438357 18.4946094670337 12.166641101\n",
+                                          nucleon_statistics="fermi_dirac", nuclear_data=f"dat/nuclear/{chart}",
+                                          weak_data=f"dat/weak/{rate.name}")
+                    self.assertEqual(result.returncode, 0, result.stderr)
+                    with (self.outputs / "weak_summary.csv").open() as source:
+                        budget, = csv.DictReader(source)
+                    self.assertLess(float(budget["dYe_ec"]), 0)
+                    self.assertGreater(float(budget["dYe_beta_minus"]), 0)
+                    self.assertEqual(int(self.rows("nse.tbl")[0][21]), 0)
 
     def test_clamped_points_reuse_the_same_boundary_values(self):
         result = self.run_nse(table=".03 300 15\n.03 400 16\n.5 .005 0\n")

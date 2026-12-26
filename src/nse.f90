@@ -1,10 +1,12 @@
 program nse
   use, intrinsic :: ieee_arithmetic, only: ieee_is_finite, ieee_value, ieee_quiet_nan
   use mod_set, only: nel, ndt, neu, n_in, temp_lim, t_min, ti_init, dt_init, dt_max, ye_init, &
-       rti, t_neu, rrh, rte, na, nz, name, set_nuclei, set_rhot, set_neutrino
+       rti, t_neu, rrh, rte, na, nz, name, set_nuclei, set_rhot, set_neutrino, nfreq, weak_data
   use mod_beta, only: beta_state, solve_beta_nse
   use mod_out, only: out_headers, out_sample, out_final
   use mod_ffn, only: ffn_init, weak_coordinates, weak_not_evaluated
+  use mod_weak_extended, only: extended_weak_init, extended_weak_state, extended_weak_output, &
+       extended_weak_close, weak_budget
   implicit none
 
   character(len=7) :: output_dir
@@ -27,11 +29,17 @@ subroutine run_nse()
   integer :: nse_flagged_here, weak_outside_here
   real(8) :: time, ye, rho, t9, radius, end_time, next_time, next_neu, target_time
   real(8) :: next_temp, freeze_time, temp, rho_nse, t9_nse, log_t9_weak, log_rhoye_weak
-  real(8) :: dtime, dyedt, dye_neu, dye_ec, dye_pc, enu_ec, enu_pc, qv_ave
+  real(8) :: dtime, dyedt, dye_neu, dye(4), enu(4), qv_ave
+  type(weak_budget) :: budget
   real(8) :: x(nel), last_x(nel), last_time, last_rho, last_t9, last_ye, missing
-  logical :: final, trajectory_failed, frozen, neutrino_gap, complete_table
+  logical :: final, trajectory_failed, frozen, neutrino_gap, complete_table, extended, weak_sampled
 
-  call ffn_init(42,43)
+  extended = weak_data /= ''
+  if (extended) then
+     call extended_weak_init(44,trim(weak_data),output_dir)
+  else
+     call ffn_init(42,43)
+  end if
   call open_outputs(output_dir)
   call logo
   call out_headers()
@@ -64,10 +72,13 @@ subroutine run_nse()
      weak_outside_here = 0
      log_t9_weak = missing
      log_rhoye_weak = missing
-     enu_ec = missing
-     enu_pc = missing
-     dye_ec = missing
-     dye_pc = missing
+     enu = [missing, 0.d0, missing, 0.d0]
+     dye = [missing, 0.d0, missing, 0.d0]
+     if (extended) then
+        enu = missing
+        dye = missing
+     end if
+     weak_sampled = .false.
      qv_ave = missing
      dye_neu = 0.d0
      dyedt = missing
@@ -82,13 +93,29 @@ subroutine run_nse()
         last_ye = ye
         last_x = x
 
-        call weak_coordinates(t9, rho, ye, log_t9_weak, log_rhoye_weak, weak_status)
-        weak_outside_here = merge(1,0,weak_status /= 0)
-        weak_outside = weak_outside+weak_outside_here
-        if (weak_status == 0 .or. complete_table) then
-           call sstate(log_t9_weak, log_rhoye_weak, x, enu_ec, enu_pc, dye_ec, dye_pc, qv_ave)
+        if (extended) then
+           if (nse_status == 0) then
+              log_t9_weak = log10(t9)
+              log_rhoye_weak = log10(rho) + log10(ye)
+              call extended_weak_state(step, t9, rho, ye, x, budget, weak_status)
+              if (weak_status == 0) then
+                 enu = budget%energy
+                 dye = budget%dye
+                 qv_ave = budget%qmean
+                 weak_sampled = .true.
+              end if
+           end if
+        else
+           call weak_coordinates(t9, rho, ye, log_t9_weak, log_rhoye_weak, weak_status)
+           weak_outside_here = merge(1,0,weak_status /= 0)
+           weak_outside = weak_outside+weak_outside_here
+           if (weak_status == 0 .or. complete_table) then
+              call sstate(log_t9_weak, log_rhoye_weak, x, enu(1), enu(3), dye(1), dye(3), qv_ave)
+           end if
+        end if
+        if (all(ieee_is_finite(dye))) then
            if (neu == 1) call neutrino(time, radius, x, dye_neu, next_neu)
-           dyedt = dye_ec + dye_pc + dye_neu
+           dyedt = sum(dye) + dye_neu
         end if
      else
         x = missing
@@ -126,8 +153,10 @@ subroutine run_nse()
         end if
      end if
 
+     if (weak_sampled .and. (complete_table .or. step == 1 .or. final .or. mod(step,nfreq) == 0)) &
+          call extended_weak_output(step,time,budget)
      call out_sample(step, time, rho, t9, ye, x, nse_status, weak_status, final, dtime, &
-          dyedt, dye_neu, enu_ec, enu_pc, dye_ec, dye_pc, qv_ave, rho_nse, t9_nse, log_t9_weak, log_rhoye_weak, &
+          dyedt, dye_neu, enu, dye, qv_ave, rho_nse, t9_nse, log_t9_weak, log_rhoye_weak, &
           nse_flagged_here, weak_outside_here)
      if (final) exit
      if (n_in == 0) then
@@ -144,6 +173,7 @@ subroutine run_nse()
   close(66)
   close(70)
   close(71)
+  if (extended) call extended_weak_close()
 
   write(*,'(a,i0,a,i0,a,i0)') 'Points: ', step, ', NSE flagged: ', nse_flagged, ', weak outside grid: ', weak_outside
   if (neutrino_gap) error stop 'Neutrino data ended before the trajectory or temperature cutoff'

@@ -4,7 +4,7 @@ module mod_beta
   use mod_set, only: nel, qm, ra, rz, nz, i_neutron, i_proton
   implicit none
   private
-  public :: beta_state, solve_beta_nse
+  public :: beta_state, solve_beta_nse, solve_electron_mu, occupation, electron_mass
 
   integer, parameter :: beta_not_bracketed = 16
   real(8), parameter :: electron_mass = 0.510998950d0, atomic_mass_unit = 931.49410242d0 ! MeV

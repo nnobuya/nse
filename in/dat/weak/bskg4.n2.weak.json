@@ -1,0 +1,16 @@
+{
+  "chart": "../nuclear/bskg4.n2",
+  "chart_sha256": "ebbb2820dad610a4ce025ce5154387d706b40808784a1b0e4a786d518ae59ede",
+  "mass_model": "bskg4",
+  "nuclei": 7033,
+  "weak_file_sha256": "67ba729032ad05a6b183e72e15a045f14ce0967f8cc941224d33da5211b280cb",
+  "inputs_sha256": {
+    "weak_rates.sqlite": "a337807f681f1dddbec2e25084729383ed012471250d38244a7ad0dae5ba9fa8",
+    "nubase_4.mas20.txt": "1585a5eea86c5e17e90307c7e6e786d060049c4039e392a261ff6db977df9859",
+    "beta_decay_marketin.dat": "e44450c15b2bedbc16d2b433a25faae88f72043f3f3e1a0cce6a16e484a9c0ac",
+    "beta_decay_moeller.dat": "384a3a1f53ec0158a13602880f1999e9c20387851afc976e3cd41e189bd50cab",
+    "mass_1.mas20.txt": "e8599c6d7f724fac91934e59f1b9de8fb8f63e820f4b39456b790665ed2a3307",
+    "2025-BSkG4.txt": "0fbda69eb0887f337bfce41f866eae3df40f3c299d7468d8cbdfdf346b7c3b28"
+  },
+  "weak_tables_sha256": "bf3224ea55ec1028f2326b7a15cc55ac017e395fddbc645d22a48363943081ae"
+}

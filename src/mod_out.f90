@@ -1,7 +1,7 @@
 module mod_out
   use, intrinsic :: ieee_arithmetic, only: ieee_is_finite
   use mod_set, only: nel, n_in, nfreq0, nfreq, na, nz, ra, rz, name, i_neutron, i_proton, &
-       nucleon_statistics
+       nucleon_statistics, weak_data
   implicit none
   private
   public :: out_headers, out_sample, out_final
@@ -9,9 +9,12 @@ module mod_out
 contains
 
   subroutine out_headers()
+    character(len=:), allocatable :: weak_label
+    weak_label = ''
+    if (weak_data /= '') weak_label = ' weak_rates=extended'
     write(60,'(a)') '# step time[s] Ye T9 log10(rho) nse_status weak_status ' // &
-         'nse_flagged weak_outside_grid (bit masks: nse_status weak_status) nucleon_statistics=' // &
-         trim(nucleon_statistics)
+         'nse_flagged weak_outside_grid (bit masks: nse_status weak_status)' // weak_label // &
+         ' nucleon_statistics=' // trim(nucleon_statistics)
     write(70,'(a)') '# step Ye T9 log10(rho) nse_status'
     write(71,'(a)') '# step Ye T9 log10(rho) nse_status'
     write(66) nel
@@ -27,10 +30,10 @@ contains
   end subroutine out_headers
 
   subroutine out_sample(step, time, rho, t9, ye, x, nse_status, weak_status, final, dtime, &
-       dyedt, dye_neu, enu_ec, enu_pc, dye_ec, dye_pc, qv_ave, rho_nse, t9_nse, log_t9_weak, log_rhoye_weak, &
+       dyedt, dye_neu, enu, dye, qv_ave, rho_nse, t9_nse, log_t9_weak, log_rhoye_weak, &
        nse_flagged, weak_outside_grid)
     integer, intent(in) :: step, nse_status, weak_status, nse_flagged, weak_outside_grid
-    real(8), intent(in) :: time, rho, t9, ye, x(nel), dtime, dyedt, dye_neu, enu_ec, enu_pc, dye_ec, dye_pc, qv_ave
+    real(8), intent(in) :: time, rho, t9, ye, x(nel), dtime, dyedt, dye_neu, enu(4), dye(4), qv_ave
     real(8), intent(in) :: rho_nse, t9_nse, log_t9_weak, log_rhoye_weak
     logical, intent(in) :: final
     real(8) :: log_rho
@@ -52,10 +55,10 @@ contains
     end if
 
     if (n_in == 1) then
-       call out_table(log_rho, t9, ye, x, nse_status, weak_status, enu_ec, enu_pc, dye_ec, dye_pc, qv_ave, &
+       call out_table(log_rho, t9, ye, x, nse_status, weak_status, enu, dye, qv_ave, &
             rho_nse, t9_nse, log_t9_weak, log_rhoye_weak, nse_flagged, weak_outside_grid)
     else if (step == 1 .or. final .or. mod(step,nfreq) == 0) then
-       write(61,'(8(1x,es24.16e3))') time, rho, t9*1.d9, ye, dyedt, dtime, enu_ec+enu_pc, dye_neu
+       write(61,'(8(1x,es24.16e3))') time, rho, t9*1.d9, ye, dyedt, dtime, sum(enu), dye_neu
     end if
   end subroutine out_sample
 
@@ -72,9 +75,9 @@ contains
     end do
   end subroutine out_final
 
-  subroutine out_table(log_rho, t9, ye, x, nse_status, weak_status, enu_ec, enu_pc, dye_ec, dye_pc, qv_ave, &
+  subroutine out_table(log_rho, t9, ye, x, nse_status, weak_status, enu, dye, qv_ave, &
        rho_nse, t9_nse, log_t9_weak, log_rhoye_weak, nse_flagged, weak_outside_grid)
-    real(8), intent(in) :: log_rho, t9, ye, x(nel), enu_ec, enu_pc, dye_ec, dye_pc, qv_ave
+    real(8), intent(in) :: log_rho, t9, ye, x(nel), enu(4), dye(4), qv_ave
     real(8), intent(in) :: rho_nse, t9_nse, log_t9_weak, log_rhoye_weak
     integer, intent(in) :: nse_status, weak_status, nse_flagged, weak_outside_grid
     real(8) :: y(nel), heavy_y, means(4), fractions(4), q_value
@@ -102,10 +105,8 @@ contains
        summary_status = ior(summary_status, 2)
     end if
 
-    ! Individual beta rates are unavailable from the combined rates.
-    ! Their columns are zero placeholders for every row, independent of its status.
     write(65,'(20(1x,es17.9e3),2(1x,i0),4(1x,es17.9e3),3(1x,i0))') &
-         ye, t9*1.d9, log_rho, means, q_value, enu_ec, 0.d0, enu_pc, 0.d0, dye_ec, 0.d0, dye_pc, 0.d0, &
+         ye, t9*1.d9, log_rho, means, q_value, enu, dye, &
          fractions, nse_status, weak_status, t9_nse*1.d9, log10(rho_nse), 10.d0**log_t9_weak*1.d9, &
          log_rhoye_weak, summary_status, nse_flagged, weak_outside_grid
   end subroutine out_table
