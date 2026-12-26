@@ -1,7 +1,7 @@
 module mod_beta
   use, intrinsic :: ieee_arithmetic, only: ieee_is_finite
-  use mod_const, only: nel, rm_u, pi, beta, nse_solver_failed
-  use mod_set, only: qm, ra, rz, nz, i_neutron, i_proton
+  use mod_const, only: rm_u, pi, beta, nse_solver_failed
+  use mod_set, only: nel, qm, ra, rz, nz, i_neutron, i_proton
   implicit none
   private
   public :: beta_state, solve_beta_nse

@@ -4,14 +4,12 @@ module mod_const
 
   private
 
-  public:: nel, rm_u, rkb, rkb_mev, h, e_esu, beta, pi, x_min
+  public:: rm_u, rkb, rkb_mev, h, e_esu, beta, pi, x_min
 
   public :: nse_solver_failed, nse_density_limit, nse_temp_limit, nse_degenerate
   integer, parameter :: nse_solver_failed = 1, nse_density_limit = 2, nse_temp_limit = 4, nse_degenerate = 8
 
   !..element
-  !integer, parameter:: nel = 471
-  integer, parameter:: nel = 4421
   real*8, parameter:: x_min = 1.d-60  !! minimum value of X_i
 
   !..physical const.

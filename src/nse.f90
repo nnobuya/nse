@@ -1,7 +1,6 @@
 program nse
   use, intrinsic :: ieee_arithmetic, only: ieee_is_finite, ieee_value, ieee_quiet_nan
-  use mod_const, only: nel
-  use mod_set, only: ndt, neu, n_in, temp_lim, t_min, ti_init, dt_init, dt_max, ye_init, &
+  use mod_set, only: nel, ndt, neu, n_in, temp_lim, t_min, ti_init, dt_init, dt_max, ye_init, &
        rti, t_neu, rrh, rte, na, nz, name, set_nuclei, set_rhot, set_neutrino
   use mod_beta, only: beta_state, solve_beta_nse
   use mod_out, only: out_headers, out_sample, out_final

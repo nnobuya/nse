@@ -1,7 +1,6 @@
 module mod_out
   use, intrinsic :: ieee_arithmetic, only: ieee_is_finite
-  use mod_const, only: nel
-  use mod_set, only: n_in, nfreq0, nfreq, na, nz, ra, rz, name, i_neutron, i_proton, &
+  use mod_set, only: nel, n_in, nfreq0, nfreq, na, nz, ra, rz, name, i_neutron, i_proton, &
        nucleon_statistics
   implicit none
   private

@@ -1,0 +1,67 @@
+{
+  "mass_model": "frdm2012",
+  "common_with": null,
+  "partition_priority": [
+    "Rauscher",
+    "legacy"
+  ],
+  "beyond_neutrons": 0,
+  "temperature_grid_GK": [
+    0.1,
+    115.0
+  ],
+  "nuclides": 7297,
+  "selection_counts": {
+    "bound": 7295,
+    "free_nucleon": 2
+  },
+  "mass_counts": {
+    "AME2020": 2444,
+    "frdm2012": 4853
+  },
+  "spin_counts": {
+    "NUBASE2020": 2022,
+    "Rauscher": 4647,
+    "assumed": 626,
+    "legacy": 2
+  },
+  "partition_counts": {
+    "legacy": 7,
+    "TENDL2021:95n3n12": 6871,
+    "ground_state_only": 419
+  },
+  "inputs": {
+    "ame": {
+      "file": "mass_1.mas20.txt",
+      "sha256": "e8599c6d7f724fac91934e59f1b9de8fb8f63e820f4b39456b790665ed2a3307"
+    },
+    "nubase": {
+      "file": "nubase_4.mas20.txt",
+      "sha256": "1585a5eea86c5e17e90307c7e6e786d060049c4039e392a261ff6db977df9859"
+    },
+    "rauscher": {
+      "file": "partitionfunctiontable.asc",
+      "sha256": "c8945016a01fd1714c87251cb1a4f398e021083d433ad981b7398fbb019755cc"
+    },
+    "frdm2012": {
+      "file": "frdm2012.csv",
+      "sha256": "a01b2ce255da973ab328980a387722427deffed6db6573ddcfcd53d2beca626a"
+    },
+    "legacy": {
+      "file": "part.ame.fz4421",
+      "sha256": "7098cf4ab01a16c5370b7ee9f895b303a705816331415f973b804b19095eb432"
+    },
+    "tendl_1": {
+      "file": "tendl-2021-wtable.gz",
+      "sha256": "b649eb993e6ddefc808d9b23763f6a8a26f79de01f219b9309f6a265ccf55023"
+    },
+    "tendl_2": {
+      "file": "tendl-2021-audi.gz",
+      "sha256": "b15c3f8638a181516e4a7b3c02239aa43c81ec9dbe8d244142a0f162ebd63634"
+    },
+    "tendl_3": {
+      "file": "tendl-2021-other.gz",
+      "sha256": "a6ad30044fbef28428b0137160495b3647b1defac3b5707c90fa0f437340d613"
+    }
+  }
+}

@@ -1,8 +1,7 @@
 ! Nonrelativistic ideal Fermi gas for free neutrons and protons.
 subroutine solve_fermi_nse(gel, rho, ye, x, converged, eta)
   use, intrinsic :: ieee_arithmetic, only: ieee_is_finite
-  use mod_const, only: nel
-  use mod_set, only: ra, rz, i_neutron, i_proton
+  use mod_set, only: nel, ra, rz, i_neutron, i_proton
   implicit none
 
   real(8), intent(in) :: gel(nel), rho, ye

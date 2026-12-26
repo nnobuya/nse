@@ -1,6 +1,5 @@
 subroutine neutrino(time, rad, x, dyedt, next_time)
-  use mod_const, only: nel
-  use mod_set, only: t_neu, r_neu, i_neutron, i_proton, grid_interval
+  use mod_set, only: nel, t_neu, r_neu, i_neutron, i_proton, grid_interval
   use mod_neu, only: capture_rate
   implicit none
 

@@ -1,6 +1,6 @@
 subroutine part_func(ye, rho, t9, gel)
-  use mod_const, only: nel, pi, rm_u, rkb, h, beta
-  use mod_set, only: ra, rz, be, ct9, cpt, spin, nz, i_proton, grid_interval
+  use mod_const, only: pi, rm_u, rkb, h, beta
+  use mod_set, only: nel, ra, rz, be, ct9, cpt, spin, nz, i_proton, grid_interval
   implicit none
 
   real(8), intent(in) :: t9, rho, ye

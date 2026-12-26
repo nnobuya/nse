@@ -1,14 +1,13 @@
 module mod_set
   use, intrinsic :: ieee_arithmetic, only: ieee_is_finite, ieee_value, ieee_quiet_nan
   use, intrinsic :: iso_fortran_env, only: error_unit, iostat_end
-  use mod_const, only: nel
   implicit none
   private
 
   public :: na, nz, ra, rz, name, be, qm, spin, npt, cpt, ct9, i_neutron, i_proton
   public :: neu, ndt, n_in, nfreq0, nfreq, rti, rrh, rte, rye, rrd
   public :: temp_lim, t_min, dt_init, dt_max, ti_init, ye_init, t_neu, r_neu
-  public :: nucleon_statistics
+  public :: nucleon_statistics, nuclear_data, nel
   public :: set_nuclei, set_rhot, set_init, set_neutrino, grid_interval
 
   character(len=11) :: nucleon_statistics
@@ -17,10 +16,13 @@ module mod_set
   real(8), allocatable :: rti(:), rrh(:), rte(:), rye(:), rrd(:)
   real(8), allocatable :: t_neu(:), r_neu(:,:)
 
-  integer :: na(nel), nz(nel), i_neutron, i_proton, npt
-  real(8) :: ra(nel), rz(nel), be(nel), qm(nel), spin(nel)
+  character(len=1024) :: nuclear_data
+  integer, protected :: nel
+  integer :: i_neutron, i_proton, npt
+  integer, allocatable :: na(:), nz(:)
+  real(8), allocatable :: ra(:), rz(:), be(:), qm(:), spin(:)
   real(8), allocatable :: cpt(:,:), ct9(:)
-  character(len=14) :: name(nel)
+  character(len=14), allocatable :: name(:)
 
 contains
 
@@ -140,6 +142,8 @@ contains
     integer, intent(in) :: io
     character(len=1024) :: line
     integer :: nbet, status
+    character(len=*), parameter :: data_key = 'nuclear_data='
+    logical :: got_nuclear_data
 
     nbet = integer_setting()
     neu = integer_setting()
@@ -161,10 +165,13 @@ contains
     dt_init = real_setting()
     dt_max = 1.d-3
     nucleon_statistics = 'classical'
+    nuclear_data = 'dat/part.ame.fz4421'
+    got_nuclear_data = .false.
     call next_record(io, line, status)
     if (status == 0) then
        line = adjustl(line)
-       if (line /= 'classical' .and. line /= 'fermi_dirac') then
+       if (line /= 'classical' .and. line /= 'fermi_dirac' .and. &
+            index(line,data_key) /= 1) then
           dt_max = ieee_value(0.d0, ieee_quiet_nan)
           read(line,*,iostat=status) dt_max
           if (status /= 0 .or. .not. ieee_is_finite(dt_max)) error stop 'Invalid maximum time step'
@@ -172,14 +179,28 @@ contains
        end if
     end if
     if (status == 0) then
-       if (adjustl(line) /= 'classical' .and. adjustl(line) /= 'fermi_dirac') error stop 'Invalid nucleon statistics in nse.in'
-       nucleon_statistics = adjustl(line)
-    else if (status /= iostat_end) then
-       error stop 'Cannot read nse.in'
+       line = adjustl(line)
+       if (line == 'classical' .or. line == 'fermi_dirac') then
+          nucleon_statistics = line
+          call next_record(io, line, status)
+       end if
     end if
+    do while (status == 0)
+       line = adjustl(line)
+       if (index(line,data_key) == 1) then
+          if (got_nuclear_data) error stop 'Duplicate nuclear_data setting'
+          got_nuclear_data = .true.
+          nuclear_data = adjustl(line(len(data_key)+1:))
+          if (len_trim(nuclear_data) == 0) error stop 'Missing path after nuclear_data='
+       else
+          error stop 'Expected nuclear_data=PATH=PATH or end of nse.in'
+       end if
+       call next_record(io, line, status)
+    end do
+    if (status /= iostat_end) error stop 'Cannot read nse.in'
     close(io)
 
-    if (nbet /= 0) error stop 'Only nbet=0 (tabulated weak rates) is supported'
+    if (nbet /= 0) error stop 'Only nbet=0 is supported (tabulated weak rates)'
     if (neu < 0 .or. neu > 1 .or. n_in < 0 .or. n_in > 2) error stop 'Invalid neu or n_in'
     if (n_in /= 0 .and. neu == 1) error stop 'Neutrino irradiation requires a time trajectory (n_in=0)'
     if (n_in == 2 .and. nucleon_statistics /= 'fermi_dirac') error stop 'Beta equilibrium requires fermi_dirac'
@@ -210,25 +231,30 @@ contains
   end subroutine set_init
 
   subroutine set_nuclei
-    integer :: i, j, k, count, neutrons, status
+    integer :: i, j, k, neutrons, status
 
     read(40,*,iostat=status) npt
     if (status /= 0) error stop 'Cannot read partition temperature count'
     if (npt < 2) error stop 'The partition table needs at least two temperatures'
-    allocate(ct9(npt), cpt(npt,nel))
+    allocate(ct9(npt))
     do i = 1, npt, 12
        read(40,*) (ct9(j), j=i,min(i+11,npt))
     end do
     if (.not. all(ieee_is_finite(ct9))) error stop 'Nonfinite partition temperature'
     if (ct9(1) <= 0.d0 .or. any(ct9(2:) <= ct9(:npt-1))) error stop 'Invalid partition temperature grid'
 
-    read(40,*) count
-    if (count /= nel) error stop 'Unexpected number of nuclides in partition table'
+    read(40,*,iostat=status) nel
+    if (status /= 0) error stop 'Cannot read nuclide count'
+    if (nel < 2) error stop 'Partition table must contain at least two nuclides'
+    allocate(na(nel), nz(nel), name(nel), ra(nel), rz(nel), be(nel), &
+         qm(nel), spin(nel), cpt(npt,nel), stat=status)
+    if (status /= 0) error stop 'Cannot allocate nuclear data'
     i_neutron = 0
     i_proton = 0
     do i = 1, nel
        read(40,*) name(i), na(i), nz(i), neutrons, spin(i), qm(i)
        if (na(i) < 1 .or. nz(i) < 0 .or. nz(i) > na(i) .or. neutrons /= na(i)-nz(i)) error stop 'Invalid nuclide'
+       if (any(na(:i-1) == na(i) .and. nz(:i-1) == nz(i))) error stop 'Duplicate nuclide in partition table'
        if (.not. all(ieee_is_finite([spin(i), qm(i)]))) error stop 'Nonfinite nuclear spin or mass'
        if (spin(i) < 0.d0) error stop 'Negative nuclear spin'
        do k = 1, npt, 8

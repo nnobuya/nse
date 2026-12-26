@@ -8,7 +8,11 @@
 #                - modified for module build (N.N.)                      #
 # ====================================================================== #
 
-include config.mk
+-include config.mk
+ifneq ($(filter default undefined,$(origin FC)),)
+FC := gfortran
+endif
+CONFIG := $(wildcard config.mk)
 
 FCFLAGS ?= -O3
 
@@ -24,16 +28,16 @@ all: $(PRG)
 
 nse: $(PRG)
 
-$(PRG): $(OBJ) Makefile config.mk
+$(PRG): $(OBJ) Makefile $(CONFIG)
 	$(FC) $(FCFLAGS) $(LDFLAGS) -o $@ $(OBJ) $(LIB) $(LDLIBS)
 
 # Fortran module compilation produces the object and module file together.
 # gfortran leaves an unchanged module file's timestamp intact.
-mod_%.o mod_%.mod: mod_%.f90 config.mk
+mod_%.o mod_%.mod: mod_%.f90 $(CONFIG)
 	$(FC) $(FCFLAGS) -c -o mod_$*.o $<
 	touch -c mod_$*.mod
 
-%.o: %.f90 config.mk
+%.o: %.f90 $(CONFIG)
 	$(FC) $(FCFLAGS) -c -o $@ $<
 
 # Module prerequisites follow the USE statements in each source file.

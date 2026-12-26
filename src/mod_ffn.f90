@@ -1,7 +1,6 @@
 module mod_ffn
   use, intrinsic :: ieee_arithmetic, only: ieee_is_finite
-  use mod_const, only: nel
-  use mod_set, only: na, nz, grid_interval
+  use mod_set, only: nel, na, nz, grid_interval
   implicit none
   private
   public :: ibm, ifn, jfn, ffn_init, weak_coordinates, weak_not_evaluated, sffn

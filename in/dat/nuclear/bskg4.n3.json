@@ -1,0 +1,56 @@
+{
+  "mass_model": "bskg4",
+  "common_with": null,
+  "partition_priority": [
+    "Rauscher",
+    "legacy"
+  ],
+  "beyond_neutrons": 3,
+  "temperature_grid_GK": [
+    0.1,
+    275.0
+  ],
+  "nuclides": 7050,
+  "selection_counts": {
+    "bound": 6926,
+    "free_nucleon": 2,
+    "neutron_unbound_sensitivity": 122
+  },
+  "mass_counts": {
+    "AME2020": 2447,
+    "bskg4": 4603
+  },
+  "spin_counts": {
+    "NUBASE2020": 2023,
+    "assumed": 594,
+    "Rauscher": 4431,
+    "legacy": 2
+  },
+  "partition_counts": {
+    "legacy": 43,
+    "ground_state_only": 642,
+    "Rauscher": 6365
+  },
+  "inputs": {
+    "ame": {
+      "file": "mass_1.mas20.txt",
+      "sha256": "e8599c6d7f724fac91934e59f1b9de8fb8f63e820f4b39456b790665ed2a3307"
+    },
+    "nubase": {
+      "file": "nubase_4.mas20.txt",
+      "sha256": "1585a5eea86c5e17e90307c7e6e786d060049c4039e392a261ff6db977df9859"
+    },
+    "rauscher": {
+      "file": "partitionfunctiontable.asc",
+      "sha256": "c8945016a01fd1714c87251cb1a4f398e021083d433ad981b7398fbb019755cc"
+    },
+    "bskg4": {
+      "file": "2025-BSkG4.txt",
+      "sha256": "0fbda69eb0887f337bfce41f866eae3df40f3c299d7468d8cbdfdf346b7c3b28"
+    },
+    "legacy": {
+      "file": "part.ame.fz4421",
+      "sha256": "7098cf4ab01a16c5370b7ee9f895b303a705816331415f973b804b19095eb432"
+    }
+  }
+}

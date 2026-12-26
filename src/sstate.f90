@@ -1,7 +1,7 @@
 subroutine sstate(log_t9, log_rhoye, x, enu_ec, enu_pc, dyedt_ec, dyedt_pc, qv_ave)
   use, intrinsic :: ieee_arithmetic, only: ieee_value, ieee_quiet_nan
-  use mod_const, only: nel, rm_u
-  use mod_set, only: ra, nz, qm
+  use mod_const, only: rm_u
+  use mod_set, only: nel, ra, nz, qm
   use mod_ffn, only: ibm, ifn, jfn, sffn
   implicit none
 

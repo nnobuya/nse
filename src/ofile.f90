@@ -1,9 +1,9 @@
 subroutine ofile(output_dir)
-  use mod_set, only: set_init, n_in, neu
+  use mod_set, only: set_init, n_in, neu, nuclear_data
   implicit none
 
   character(len=*), intent(out) :: output_dir
-  character(len=:), allocatable :: input_dir
+  character(len=:), allocatable :: input_dir, data_path
   logical :: local_input
 
   inquire(file='in/nse.in', exist=local_input)
@@ -17,7 +17,13 @@ subroutine ofile(output_dir)
 
   open(15,file=input_dir//'nse.in',status='old',action='read')
   call set_init(15)
-  open(40,file=input_dir//'dat/part.ame.fz4421',status='old',action='read')
+  data_path = trim(nuclear_data)
+  if (data_path(1:1) /= '/') data_path = input_dir//data_path
+  open(40,file=data_path,status='old',action='read')
+  if (nuclear_data /= 'dat/part.ame.fz4421') then
+     write(*,'(2a)') 'Nuclear data: ', data_path
+     if (n_in /= 2) write(*,'(a)') 'Weak rates: existing tables only; custom nuclides may be uncovered'
+  end if
   if (n_in /= 2) then
      ! The larger ANA tables lack verified nucleus-specific rates and parent IDs.
      open(42,file=input_dir//'ntwk/ecap.z219',status='old',action='read')

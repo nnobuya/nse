@@ -1,6 +1,6 @@
 subroutine eq_nse(t9, ye, rho, complete_table, x, status, t9_nse, rho_nse)
-  use mod_const, only: nel, rm_u, h, rkb, pi, nse_solver_failed, nse_degenerate
-  use mod_set, only: i_neutron, i_proton, nucleon_statistics
+  use mod_const, only: rm_u, h, rkb, pi, nse_solver_failed, nse_degenerate
+  use mod_set, only: nel, i_neutron, i_proton, nucleon_statistics
   implicit none
 
   real(8), intent(in) :: t9, ye, rho
