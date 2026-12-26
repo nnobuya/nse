@@ -1,7 +1,8 @@
 module mod_out
   use, intrinsic :: ieee_arithmetic, only: ieee_is_finite
   use mod_const, only: nel
-  use mod_set, only: n_in, nfreq0, nfreq, na, nz, ra, rz, name, i_neutron, i_proton
+  use mod_set, only: n_in, nfreq0, nfreq, na, nz, ra, rz, name, i_neutron, i_proton, &
+       nucleon_statistics
   implicit none
   private
   public :: out_headers, out_sample, out_final
@@ -10,7 +11,8 @@ contains
 
   subroutine out_headers()
     write(60,'(a)') '# step time[s] Ye T9 log10(rho) nse_status weak_status ' // &
-         'nse_flagged weak_outside_grid (bit masks: nse_status weak_status)'
+         'nse_flagged weak_outside_grid (bit masks: nse_status weak_status) nucleon_statistics=' // &
+         trim(nucleon_statistics)
     write(70,'(a)') '# step Ye T9 log10(rho) nse_status'
     write(71,'(a)') '# step Ye T9 log10(rho) nse_status'
     write(66) nel

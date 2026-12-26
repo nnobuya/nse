@@ -8,8 +8,10 @@ module mod_set
   public :: na, nz, ra, rz, name, be, qm, spin, npt, cpt, ct9, i_neutron, i_proton
   public :: neu, ndt, n_in, nfreq0, nfreq, rti, rrh, rte, rye, rrd
   public :: temp_lim, t_min, dt_init, dt_max, ti_init, ye_init, t_neu, r_neu
+  public :: nucleon_statistics
   public :: set_nuclei, set_rhot, set_init, set_neutrino, grid_interval
 
+  character(len=11) :: nucleon_statistics
   integer :: ndt, n_in, neu, nfreq0, nfreq
   real(8) :: ti_init, dt_init, dt_max, ye_init, temp_lim, t_min
   real(8), allocatable :: rti(:), rrh(:), rte(:), rye(:), rrd(:)
@@ -152,12 +154,21 @@ contains
     ye_init = real_setting()
     ti_init = real_setting()
     dt_init = real_setting()
-    call next_record(io, line, status)
     dt_max = 1.d-3
+    nucleon_statistics = 'classical'
+    call next_record(io, line, status)
     if (status == 0) then
-       dt_max = ieee_value(0.d0, ieee_quiet_nan)
-       read(line,*,iostat=status) dt_max
-       if (status /= 0 .or. .not. ieee_is_finite(dt_max)) error stop 'Invalid maximum time step'
+       line = adjustl(line)
+       if (line /= 'classical' .and. line /= 'fermi_dirac') then
+          dt_max = ieee_value(0.d0, ieee_quiet_nan)
+          read(line,*,iostat=status) dt_max
+          if (status /= 0 .or. .not. ieee_is_finite(dt_max)) error stop 'Invalid maximum time step'
+          call next_record(io, line, status)
+       end if
+    end if
+    if (status == 0) then
+       if (adjustl(line) /= 'classical' .and. adjustl(line) /= 'fermi_dirac') error stop 'Invalid nucleon statistics in nse.in'
+       nucleon_statistics = adjustl(line)
     else if (status /= iostat_end) then
        error stop 'Cannot read nse.in'
     end if

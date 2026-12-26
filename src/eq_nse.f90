@@ -1,6 +1,6 @@
 subroutine eq_nse(t9, ye, rho, complete_table, x, status, t9_nse, rho_nse)
   use mod_const, only: nel, rm_u, h, rkb, pi, nse_solver_failed, nse_density_limit, nse_temp_limit, nse_degenerate
-  use mod_set, only: ct9, i_neutron, i_proton
+  use mod_set, only: ct9, i_neutron, i_proton, nucleon_statistics
   implicit none
 
   real(8), intent(in) :: t9, ye, rho
@@ -25,7 +25,11 @@ subroutine eq_nse(t9, ye, rho, complete_table, x, status, t9_nse, rho_nse)
   if (status /= 0 .and. .not. complete_table) return
 
   call part_func(ye, rho_nse, t9_nse, gel)
-  call new_raph(gel, rho_nse, ye, x, converged)
+  if (nucleon_statistics == 'fermi_dirac') then
+     call solve_fermi_nse(gel, rho_nse, ye, x, converged)
+  else
+     call new_raph(gel, rho_nse, ye, x, converged)
+  end if
   if (.not. converged) then
      status = ior(status, nse_solver_failed)
      if (complete_table) then
@@ -36,6 +40,8 @@ subroutine eq_nse(t9, ye, rho, complete_table, x, status, t9_nse, rho_nse)
      end if
      return
   end if
+
+  if (nucleon_statistics == 'fermi_dirac') return
 
   ! The table keeps the classical solution here and marks its extrapolation.
   thermal_wavelength = h / sqrt(2.d0*pi*rm_u*rkb*t9_nse*1.d9)
