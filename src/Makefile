@@ -38,13 +38,13 @@ mod_%.o mod_%.mod: mod_%.f90 config.mk
 
 # Module prerequisites follow the USE statements in each source file.
 mod_set.o mod_set.mod func_coul.o: mod_const.mod
-mod_ffn.o mod_ffn.mod mod_out.o mod_out.mod: mod_const.mod mod_set.mod
+mod_ffn.o mod_ffn.mod mod_out.o mod_out.mod mod_beta.o mod_beta.mod: mod_const.mod mod_set.mod
 
 eq_nse.o fermi_nse.o new_raph.o part_func.o: mod_const.mod mod_set.mod
 neutrino.o: mod_set.mod mod_neu.mod
 ofile.o therm.o: mod_set.mod
 sstate.o: mod_const.mod mod_set.mod mod_ffn.mod
-nse.o: mod_const.mod mod_set.mod mod_out.mod mod_ffn.mod
+nse.o: mod_const.mod mod_set.mod mod_out.mod mod_ffn.mod mod_beta.mod
 
 clean:
 	$(RM) $(PRG) $(OBJ) $(MOD)

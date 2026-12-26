@@ -18,9 +18,11 @@ subroutine ofile(output_dir)
   open(15,file=input_dir//'nse.in',status='old',action='read')
   call set_init(15)
   open(40,file=input_dir//'dat/part.ame.fz4421',status='old',action='read')
-  ! The larger ANA tables lack verified nucleus-specific rates and parent IDs.
-  open(42,file=input_dir//'ntwk/ecap.z219',status='old',action='read')
-  open(43,file=input_dir//'ntwk/pcap.z219',status='old',action='read')
+  if (n_in /= 2) then
+     ! The larger ANA tables lack verified nucleus-specific rates and parent IDs.
+     open(42,file=input_dir//'ntwk/ecap.z219',status='old',action='read')
+     open(43,file=input_dir//'ntwk/pcap.z219',status='old',action='read')
+  end if
 
   if (n_in == 0) then
      open(51,file=input_dir//'hydro.in',status='old',action='read')

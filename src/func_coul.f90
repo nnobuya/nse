@@ -1,4 +1,13 @@
-real*8 function func_coul( nz, ye, rho, t9 )
+real(8) function func_coul(nz, ye, rho, t9)
+  implicit none
+  integer, intent(in) :: nz
+  real(8), intent(in) :: ye, rho, t9
+  real(8) :: unused
+
+  call coulomb_terms(nz, ye, rho, t9, .false., func_coul, unused)
+end function func_coul
+
+subroutine coulomb_terms(nz, ye, rho, t9, with_derivative, energy, log_electron_derivative)
 
   use mod_const, only: rm_u, rkb, rkb_mev, e_esu, pi
 
@@ -17,7 +26,9 @@ real*8 function func_coul( nz, ye, rho, t9 )
   integer, intent(in):: nz
   real*8 , intent(in):: ye, rho, t9
 
-  real*8:: fc, z, t, inv_a_e, gam
+  logical, intent(in) :: with_derivative
+  real(8), intent(out) :: energy, log_electron_derivative
+  real(8) :: fc, z, t, inv_a_e, gam
 
 
   z = dble(nz)
@@ -34,9 +45,14 @@ real*8 function func_coul( nz, ye, rho, t9 )
      fc = - 1.d0 /sqrt( 3.d0 ) *gam**1.5d0 + bet /r * gam**r
   end if
 
-  func_coul = rkb_mev *t *fc
+  energy = rkb_mev *t *fc
 
-
-  return
-
-end function func_coul
+  if (.not. with_derivative) return
+  ! Gamma is proportional to n_e^(1/3). Return dF_C/d(log n_e) in MeV.
+  if (gam > 1.d0) then
+     log_electron_derivative = a1*gam + a2*gam**0.25d0 + a3*gam**(-0.25d0) + a4
+  else
+     log_electron_derivative = -sqrt(3.d0)/2.d0*gam**1.5d0 + bet*gam**r
+  end if
+  log_electron_derivative = rkb_mev*t*log_electron_derivative/3.d0
+end subroutine coulomb_terms

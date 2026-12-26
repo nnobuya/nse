@@ -79,12 +79,17 @@ contains
           rte(i) = values(3)
           rrd(i) = values(4)
        else
-          read(line,*,iostat=status) values(1:3)
-          if (status /= 0 .or. .not. all(ieee_is_finite(values(1:3)))) call invalid_row(i)
-          if (values(1) <= 0.d0 .or. values(1) >= 1.d0 .or. values(2) <= 0.d0) call invalid_row(i)
-          if (values(2) >= huge(0.d0)/1.d9) call invalid_row(i)
+          if (n_in == 2) then
+             read(line,*,iostat=status) values(2:3)
+          else
+             read(line,*,iostat=status) values(1:3)
+             if (.not. ieee_is_finite(values(1))) call invalid_row(i)
+             if (values(1) <= 0.d0 .or. values(1) >= 1.d0) call invalid_row(i)
+             rye(i) = values(1)
+          end if
+          if (status /= 0 .or. .not. all(ieee_is_finite(values(2:3)))) call invalid_row(i)
+          if (values(2) <= 0.d0 .or. values(2) >= huge(0.d0)/1.d9) call invalid_row(i)
           if (values(3) <= log10(tiny(0.d0)) .or. values(3) >= log10(huge(0.d0))) call invalid_row(i)
-          rye(i) = values(1)
           rte(i) = values(2) * 1.d9
           rrh(i) = 10.d0 ** values(3)
        end if
@@ -175,8 +180,9 @@ contains
     close(io)
 
     if (nbet /= 0) error stop 'Only nbet=0 (tabulated weak rates) is supported'
-    if (neu < 0 .or. neu > 1 .or. n_in < 0 .or. n_in > 1) error stop 'neu and n_in must be 0 or 1'
-    if (n_in == 1 .and. neu == 1) error stop 'Neutrino irradiation requires a time trajectory (n_in=0)'
+    if (neu < 0 .or. neu > 1 .or. n_in < 0 .or. n_in > 2) error stop 'Invalid neu or n_in'
+    if (n_in /= 0 .and. neu == 1) error stop 'Neutrino irradiation requires a time trajectory (n_in=0)'
+    if (n_in == 2 .and. nucleon_statistics /= 'fermi_dirac') error stop 'Beta equilibrium requires fermi_dirac'
     if (nfreq0 <= 0 .or. nfreq <= 0) error stop 'Output frequencies must be positive'
     if (n_in == 0) then
        if (ye_init <= 0.d0 .or. ye_init >= 1.d0) error stop 'Initial Ye must be between zero and one'

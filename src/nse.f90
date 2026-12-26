@@ -2,11 +2,27 @@ program nse
   use, intrinsic :: ieee_arithmetic, only: ieee_is_finite, ieee_value, ieee_quiet_nan
   use mod_const, only: nel
   use mod_set, only: ndt, neu, n_in, temp_lim, t_min, ti_init, dt_init, dt_max, ye_init, &
-       rti, t_neu, set_nuclei, set_rhot, set_neutrino
+       rti, t_neu, rrh, rte, na, nz, name, set_nuclei, set_rhot, set_neutrino
+  use mod_beta, only: beta_state, solve_beta_nse
   use mod_out, only: out_headers, out_sample, out_final
   use mod_ffn, only: ffn_init, weak_coordinates, weak_not_evaluated
   implicit none
 
+  character(len=7) :: output_dir
+
+  call ofile(output_dir)
+  call set_rhot(51)
+  if (neu == 1) call set_neutrino(52)
+  call set_nuclei
+  if (n_in == 2) then
+     call run_beta_table()
+  else
+     call run_nse()
+  end if
+
+contains
+
+subroutine run_nse()
   integer, parameter :: max_steps = 10000000
   integer :: step, nse_status, weak_status, last_step, last_status, nse_flagged, weak_outside
   integer :: nse_flagged_here, weak_outside_here
@@ -15,12 +31,7 @@ program nse
   real(8) :: dtime, dyedt, dye_neu, dye_ec, dye_pc, enu_ec, enu_pc, qv_ave
   real(8) :: x(nel), last_x(nel), last_time, last_rho, last_t9, last_ye, missing
   logical :: final, trajectory_failed, frozen, neutrino_gap, complete_table
-  character(len=7) :: output_dir
 
-  call ofile(output_dir)
-  call set_rhot(51)
-  if (neu == 1) call set_neutrino(52)
-  call set_nuclei
   call ffn_init(42,43)
   call open_outputs(output_dir)
   call logo
@@ -138,4 +149,48 @@ program nse
   write(*,'(a,i0,a,i0,a,i0)') 'Points: ', step, ', NSE flagged: ', nse_flagged, ', weak outside grid: ', weak_outside
   if (neutrino_gap) error stop 'Neutrino data ended before the trajectory or temperature cutoff'
   if (trajectory_failed) error stop 'Trajectory stopped before completion. See res/nse.log'
+end subroutine run_nse
+
+subroutine run_beta_table()
+  type(beta_state) :: state
+  character(len=*), parameter :: row_format = '(i0,13(1x,es24.16e3),1x,i0)'
+  integer :: row, status, table_unit, composition_unit, failures, last_row, column
+  real(8) :: t9, rho, x(nel), last_x(nel), last_ye, unavailable
+
+  unavailable = ieee_value(0.d0, ieee_quiet_nan)
+  failures = 0
+  last_row = 0
+  open(newunit=table_unit,file=trim(output_dir)//'beta.tbl',status='replace',action='write')
+  open(newunit=composition_unit,file=trim(output_dir)//'nse.dat',status='replace',action='write',form='unformatted')
+  open(64,file=trim(output_dir)//'x_end.dat',status='replace',action='write')
+  write(table_unit,'(a)') '# step T9 rho[g/cm3] Ye eta_n eta_p mu_n[MeV] mu_p[MeV] mu_e_ideal[MeV] ' // &
+       'mu_e_coul[MeV] residual[MeV] baryon_error charge_error electron_charge_error status'
+  write(composition_unit) nel
+  write(composition_unit) na, nz, name
+
+  do row = 1, ndt
+     t9 = rte(row)/1.d9
+     rho = rrh(row)
+     call solve_beta_nse(t9, rho, x, state, status)
+     if (status == 0) then
+        write(table_unit,row_format) row, t9, rho, state%ye, state%eta, state%mu_n, state%mu_p, &
+             state%mu_e, state%mu_e_coulomb, state%residual, state%baryon_error, state%charge_error, &
+             state%lepton_error, status
+        write(composition_unit) 0.d0, state%ye+state%charge_error, rho, t9, state%ye, rho, t9, x
+        last_row = row
+        last_ye = state%ye
+        last_x = x
+     else
+        failures = failures+1
+        write(table_unit,row_format) row, t9, rho, (unavailable,column=1,11), status
+     end if
+  end do
+  if (last_row /= 0) call out_final(last_row, 0, 0.d0, rrh(last_row), rte(last_row)/1.d9, last_ye, last_x)
+  close(64)
+  close(composition_unit)
+  close(table_unit)
+  write(*,'(a,i0,a,i0)') 'Beta NSE points: ', ndt, ', failed: ', failures
+  if (failures /= 0) error stop 'Beta equilibrium failed for one or more rows. See res/beta.tbl'
+end subroutine run_beta_table
+
 end program nse
