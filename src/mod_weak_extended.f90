@@ -7,7 +7,7 @@ module mod_weak_extended
   implicit none
   private
   public :: extended_weak_init, extended_weak_state, extended_weak_output, extended_weak_close
-  public :: weak_budget, weak_numeric_failed
+  public :: weak_budget, weak_numeric_failed, load_extended_weak, evaluate_weak_channels
 
   integer, parameter :: channels = 4, ec = 1, beta_plus = 2, pc = 3, beta_minus = 4
   integer, parameter :: dz(channels) = [-1,-1,1,1], weak_numeric_failed = 8
@@ -42,9 +42,9 @@ module mod_weak_extended
 
 contains
 
-  subroutine extended_weak_init(chart_io, chart_path, output_dir)
+  subroutine load_extended_weak(chart_io, chart_path)
     integer, intent(in) :: chart_io
-    character(len=*), intent(in) :: chart_path, output_dir
+    character(len=*), intent(in) :: chart_path
     character(len=64) :: header
     integer :: i, ch, a, z, count, io, k, nt, nd, row, col, slash, has_threshold
     integer, allocatable :: nucleus(:,:)
@@ -110,6 +110,14 @@ contains
     end do
     close(io)
 
+  end subroutine load_extended_weak
+
+  subroutine extended_weak_init(chart_io, chart_path, output_dir)
+    integer, intent(in) :: chart_io
+    character(len=*), intent(in) :: chart_path, output_dir
+    integer :: ch, k
+
+    call load_extended_weak(chart_io, chart_path)
     open(newunit=summary_unit,file=trim(output_dir)//'weak_summary.csv',status='replace',action='write')
     write(summary_unit,'(a)',advance='no') 'step,time_s,mu_e_MeV,dYe_dt_s_1'
     do ch = 1, channels
@@ -130,11 +138,11 @@ contains
     real(8), intent(in) :: t9, rho, ye, x(nel)
     type(weak_budget), intent(out) :: budget
     integer, intent(out) :: status
-    real(8) :: kt, log_t, log_d, charge_error, y, rate, phase, energy_phase, mu, energy, contribute
+    real(8) :: kt, log_t, log_d, charge_error, y, rate, mu, energy, contribute
     real(8) :: missing, heavy_y, weighted_threshold
-    integer :: i, ch, tab, id, bin, charge
+    integer :: i, ch, id, bin
     character(len=32) :: source
-    logical :: converged, capture, unknown_energy(channels)
+    logical :: converged, unknown_energy(channels)
 
     kt = t9/beta
     log_t = log10(t9)
@@ -155,56 +163,8 @@ contains
        if (x(i) <= 0.d0) cycle
        y = x(i)/ra(i)
        do ch = 1, channels
-          energy = 0.d0
-          tab = first_table(ch,i)
-          do while (tab /= 0)
-             if (interpolate(tables(tab),log_t,log_d,rate,id)) exit
-             tab = tables(tab)%next
-          end do
-          associate(tr => transitions(ch,i))
-            if (tab /= 0) then
-               bin = table_bin
-               source = tables(tab)%source
-               unknown_energy(ch) = .true.
-            else
-               rate = 0.d0
-               id = 0
-               source = tr%model
-               select case (tr%model)
-               case ('closed_ground_state','closed_charge')
-                  bin = closed_bin
-               case ('unbound_parent')
-                  bin = unbound_bin
-                  unknown_energy(ch) = .true.
-               case default
-                  bin = missing_bin
-                  if (tr%scale > 0.d0) then
-                     bin = fallback_bin
-                     if (tr%model == 'Langanke2003') then
-                        call langanke_phase(tr%q,kt,mu,phase,energy_phase)
-                     else
-                        capture = ch == pc .or. ch == ec
-                        select case (ch)
-                        case (ec)
-                           charge = nz(i)
-                        case (pc)
-                           charge = -nz(i)
-                        case (beta_minus)
-                           charge = nz(i)+1
-                        case (beta_plus)
-                           charge = 1-nz(i)
-                        end select
-                        call lepton_phase(tr%q,kt,merge(-mu,mu,ch == pc .or. ch == beta_plus), &
-                             na(i),charge,capture,phase,energy_phase)
-                     end if
-                     rate = tr%scale*phase
-                     energy = tr%scale*energy_phase
-                  else
-                     unknown_energy(ch) = .true.
-                  end if
-               end select
-            end if
-          end associate
+          call channel_rate(i,ch,kt,mu,log_t,log_d,rate,energy,bin,source,id)
+          if (bin == table_bin .or. bin >= missing_bin) unknown_energy(ch) = .true.
           if (ch == ec .and. nz(i) >= 6 .and. bin <= fallback_bin .and. ieee_is_finite(ec_threshold(i))) then
              heavy_y = heavy_y+y
              weighted_threshold = weighted_threshold+ec_threshold(i)*y
@@ -228,6 +188,90 @@ contains
     budget%energy = budget%energy*mev_per_baryon_to_erg_per_g
     if (all(ieee_is_finite(budget%dye))) status = 0
   end subroutine extended_weak_state
+
+  subroutine evaluate_weak_channels(t9, rho, ye, rates, status)
+    real(8), intent(in) :: t9, rho, ye
+    real(8), intent(out) :: rates(channels,nel)
+    integer, intent(out) :: status
+    real(8) :: kt, mu, charge_error, log_t, log_d, energy
+    integer :: i, ch, bin, id
+    character(len=32) :: source
+    logical :: converged
+
+    rates = 0.d0
+    status = weak_numeric_failed
+    if (.not. all(ieee_is_finite([t9,rho,ye]))) return
+    if (min(t9,rho,ye) <= 0.d0) return
+    kt = t9/beta
+    log_t = log10(t9)
+    log_d = log10(rho) + log10(ye)
+    call solve_electron_mu(kt, rho*ye/(rm_u*1.d39), mu, charge_error, converged)
+    if (.not. converged) return
+    do i = 1, nel
+       do ch = 1, channels
+          call channel_rate(i,ch,kt,mu,log_t,log_d,rates(ch,i),energy,bin,source,id)
+       end do
+    end do
+    if (all(ieee_is_finite(rates))) status = 0
+  end subroutine evaluate_weak_channels
+
+  subroutine channel_rate(i,ch,kt,mu,log_t,log_d,rate,energy,bin,source,id)
+    integer, intent(in) :: i,ch
+    real(8), intent(in) :: kt,mu,log_t,log_d
+    real(8), intent(out) :: rate,energy
+    integer, intent(out) :: bin,id
+    character(len=32), intent(out) :: source
+    integer :: tab,charge
+    real(8) :: phase,energy_phase
+    logical :: capture
+
+    energy = 0.d0
+    tab = first_table(ch,i)
+    do while (tab /= 0)
+       if (interpolate(tables(tab),log_t,log_d,rate,id)) exit
+       tab = tables(tab)%next
+    end do
+    associate(tr => transitions(ch,i))
+      if (tab /= 0) then
+         bin = table_bin
+         source = tables(tab)%source
+      else
+         rate = 0.d0
+         id = 0
+         source = tr%model
+         select case (tr%model)
+         case ('closed_ground_state','closed_charge')
+            bin = closed_bin
+         case ('unbound_parent')
+            bin = unbound_bin
+         case default
+            bin = missing_bin
+            if (tr%scale > 0.d0) then
+               bin = fallback_bin
+               if (tr%model == 'Langanke2003') then
+                  call langanke_phase(tr%q,kt,mu,phase,energy_phase)
+               else
+                  capture = ch == pc .or. ch == ec
+                  select case (ch)
+                  case (ec)
+                     charge = nz(i)
+                  case (pc)
+                     charge = -nz(i)
+                  case (beta_minus)
+                     charge = nz(i)+1
+                  case (beta_plus)
+                     charge = 1-nz(i)
+                  end select
+                  call lepton_phase(tr%q,kt,merge(-mu,mu,ch == pc .or. ch == beta_plus), &
+                       na(i),charge,capture,phase,energy_phase)
+               end if
+               rate = tr%scale*phase
+               energy = tr%scale*energy_phase
+            end if
+         end select
+      end if
+    end associate
+  end subroutine channel_rate
 
   subroutine extended_weak_output(step, time, budget)
     integer, intent(in) :: step

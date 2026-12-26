@@ -237,20 +237,23 @@ contains
 
   end subroutine set_init
 
-  subroutine set_nuclei
-    integer :: i, j, k, neutrons, status
+  subroutine set_nuclei(input_unit)
+    integer, optional, intent(in) :: input_unit
+    integer :: i, j, k, neutrons, status, input
 
-    read(40,*,iostat=status) npt
+    input = 40
+    if (present(input_unit)) input = input_unit
+    read(input,*,iostat=status) npt
     if (status /= 0) error stop 'Cannot read partition temperature count'
     if (npt < 2) error stop 'The partition table needs at least two temperatures'
     allocate(ct9(npt))
     do i = 1, npt, 12
-       read(40,*) (ct9(j), j=i,min(i+11,npt))
+       read(input,*) (ct9(j), j=i,min(i+11,npt))
     end do
     if (.not. all(ieee_is_finite(ct9))) error stop 'Nonfinite partition temperature'
     if (ct9(1) <= 0.d0 .or. any(ct9(2:) <= ct9(:npt-1))) error stop 'Invalid partition temperature grid'
 
-    read(40,*,iostat=status) nel
+    read(input,*,iostat=status) nel
     if (status /= 0) error stop 'Cannot read nuclide count'
     if (nel < 2) error stop 'Partition table must contain at least two nuclides'
     allocate(na(nel), nz(nel), name(nel), ra(nel), rz(nel), be(nel), &
@@ -259,18 +262,18 @@ contains
     i_neutron = 0
     i_proton = 0
     do i = 1, nel
-       read(40,*) name(i), na(i), nz(i), neutrons, spin(i), qm(i)
+       read(input,*) name(i), na(i), nz(i), neutrons, spin(i), qm(i)
        if (na(i) < 1 .or. nz(i) < 0 .or. nz(i) > na(i) .or. neutrons /= na(i)-nz(i)) error stop 'Invalid nuclide'
        if (any(na(:i-1) == na(i) .and. nz(:i-1) == nz(i))) error stop 'Duplicate nuclide in partition table'
        if (.not. all(ieee_is_finite([spin(i), qm(i)]))) error stop 'Nonfinite nuclear spin or mass'
        if (spin(i) < 0.d0) error stop 'Negative nuclear spin'
        do k = 1, npt, 8
-          read(40,*) (cpt(j,i), j=k,min(k+7,npt))
+          read(input,*) (cpt(j,i), j=k,min(k+7,npt))
        end do
        if (na(i) == 1 .and. nz(i) == 0) i_neutron = i
        if (na(i) == 1 .and. nz(i) == 1) i_proton = i
     end do
-    close(40)
+    close(input)
     if (i_neutron == 0 .or. i_proton == 0) error stop 'Partition table must include free neutrons and protons'
     if (.not. all(ieee_is_finite(cpt))) error stop 'Nonfinite partition function'
     if (any(cpt <= 0.d0)) error stop 'Nonpositive partition function'
